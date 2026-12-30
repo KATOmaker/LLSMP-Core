@@ -15,6 +15,8 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -48,9 +50,27 @@ final class BossDirector implements Listener {
     @EventHandler
     public void onExplode(EntityExplodeEvent e) {
         Entity ent = e.getEntity();
-        if (ent.getScoreboardTags().contains("ll.raidboss") || ent.getScoreboardTags().contains("ll.bossminion")) {
+        if (ent.getScoreboardTags().contains("ll.raidboss") || ent.getScoreboardTags().contains("ll.bossminion") || ent.getScoreboardTags().contains("ll.archmage.crystal")) {
             e.blockList().clear();
             e.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onCrystalDamage(EntityDamageByEntityEvent e) {
+        if (e.getDamager().getScoreboardTags().contains("ll.archmage.crystal")) {
+            e.setCancelled(true);
+        }
+        if (e.getDamager() instanceof EnderCrystal && e.getEntity() instanceof Player) {
+            // prevent crystal explosion hurting players in boss fights
+            e.setCancelled(true);
+        }
+    }
+
+    @EventHandler
+    public void onWebDamage(BlockDamageEvent e) {
+        if (e.getBlock().getType() == Material.COBWEB) {
+            e.setInstaBreak(true);
         }
     }
 
@@ -228,7 +248,7 @@ final class BossDirector implements Listener {
 
         void startGoliasVillagerEvent() {
             int lvl = avgPlayerLevel(entity.getLocation(), 40);
-            int count = Math.max(3, Math.min(5, 3 + (lvl/20)));
+            int count = Math.max(2, Math.min(3, 2 + (lvl/40)));
             List<Player> players = nearbyPlayers(entity.getLocation(), 40);
             for (Player p : players) { p.sendTitle("§aPROTEJA OS VILLAGERS", "§fNão deixe eles morrerem!", 10, 60, 10); }
             String[] names = {"Joao","Maria","Pedro","Ana","Carlos","Lia","Rafa","Bruno","Mila","Tomas","Nina","Davi","Luna","Beto","Iris","Vitor","Helena","Caio","Sofia","Leo","Clara","Igor","Yara","Enzo","Lara"};
@@ -266,13 +286,19 @@ final class BossDirector implements Listener {
                         cancel();
                         return;
                     }
-                    // spawn zombies around
+                    // spawn zombies around and force them to target villagers
                     if (t % 2 == 0) {
                         LivingEntity z = spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20.0);
                         z.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20*30, 2, false, false));
-                        LivingEntity targetV = null; double bd=Double.MAX_VALUE;
-                        for (Villager vv : villagers) { if (vv!=null && !vv.isDead() && vv.isValid()) { double d=vv.getLocation().distanceSquared(z.getLocation()); if(d<bd){bd=d; targetV=vv;} } }
-                        if (targetV instanceof org.bukkit.entity.Mob mb && z instanceof org.bukkit.entity.Mob mz) mz.setTarget(mb);
+                        z.addScoreboardTag("ll.golias.hunt");
+                    }
+                    // retarget all hunt zombies to villagers every tick-cycle
+                    for (Entity ent : entity.getWorld().getNearbyEntities(entity.getLocation(), 40, 20, 40)) {
+                        if (ent instanceof org.bukkit.entity.Mob mz && mz.getScoreboardTags().contains("ll.golias.hunt") && !mz.isDead()) {
+                            LivingEntity targetV = null; double bd=Double.MAX_VALUE;
+                            for (Villager vv : villagers) { if (vv!=null && !vv.isDead() && vv.isValid()) { double d=vv.getLocation().distanceSquared(mz.getLocation()); if(d<bd){bd=d; targetV=vv;} } }
+                            if (targetV != null) mz.setTarget(targetV);
+                        }
                     }
                 }
             }.runTaskTimer(plugin, 40L, 40L);
@@ -653,12 +679,13 @@ final class BossDirector implements Listener {
             crystals.clear();
             shieldCycles++;
             Location c = entity.getLocation().clone();
-            // shield ring
+            // shield ring (taller)
             for (int i=0;i<24;i++) {
                 double a = Math.toRadians(i*15);
-                Block b = c.clone().add(Math.cos(a)*3, 0, Math.sin(a)*3).getBlock();
-                if (b.getType() == Material.AIR) b.setType(Material.PURPLE_STAINED_GLASS);
-                Block b2 = b.getRelative(0,1,0); if (b2.getType()==Material.AIR) b2.setType(Material.PURPLE_STAINED_GLASS);
+                for (int y=0;y<=4;y++) {
+                    Block b = c.clone().add(Math.cos(a)*3, y, Math.sin(a)*3).getBlock();
+                    if (b.getType() == Material.AIR || b.getType() == Material.PURPLE_STAINED_GLASS) b.setType(Material.PURPLE_STAINED_GLASS);
+                }
             }
             // simpler: store locations by placing blocks and not tracking UUIDs badly
             // pillars/crystals
@@ -670,7 +697,7 @@ final class BossDirector implements Listener {
                 EnderCrystal crystal = (EnderCrystal) c.getWorld().spawnEntity(top.getRelative(0,1,0).getLocation().add(0.5,0,0.5), EntityType.END_CRYSTAL);
                 crystal.setShowingBottom(false);
                 crystal.setInvulnerable(false);
-                crystal.addScoreboardTag("ll.archmage.crystal");
+                crystal.addScoreboardTag("ll.archmage.crystal"); crystal.addScoreboardTag("ll.bossminion");
                 crystals.add(crystal.getUniqueId());
                 // beam marker particle task
             }
@@ -685,7 +712,7 @@ final class BossDirector implements Listener {
             if (entity == null) return;
             Location c = entity.getLocation();
             int r=5;
-            for (int x=-r;x<=r;x++) for (int y=-1;y<=3;y++) for (int z=-r;z<=r;z++) {
+            for (int x=-r;x<=r;x++) for (int y=-1;y<=5;y++) for (int z=-r;z<=r;z++) {
                 Block b = c.clone().add(x,y,z).getBlock();
                 if (b.getType()==Material.PURPLE_STAINED_GLASS) b.setType(Material.AIR);
             }

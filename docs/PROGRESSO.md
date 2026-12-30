@@ -80,3 +80,5 @@ Arquivos alterados no datapack:
 - Skybox: skybox real é recurso de textura/RP (deixado por último conforme pedido); aplicado atmosfera/tema por comando.
 
 - v0.9.1: cooldowns reduzidos (eventos mais frequentes), Lorde das Cinzas invulnerável durante subordinado, zombies do evento Golias mais rápidos e focando villagers, Arquimago renomeia/força invocações agressivas, Abismo renomeia e evento de perder de vista teleporta warden para longe/limpa alvo.
+
+- v0.9.2: Golias evento villagers reduzido (2-3), zumbis retarget contínuo em villagers; eventos repetem por cooldown (rodízio); escudo Disciplo do I8 mais alto e cristais sem dano/explosão; cobweb insta-break handler; Abyss perde-de-vista teleporta/limpa alvo.
