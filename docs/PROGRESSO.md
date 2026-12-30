@@ -41,3 +41,14 @@ Arquivos alterados no datapack:
 - Bosses novos do Hush: King Slime, Bruxa do 71, Piglin Ancestral, Mestre dos Invocadores, Gravaton, General Espectral, Craken da Luz.
 - Hooks de textura/aparência por fase (para resource pack futuro).
 - Documentação final/wiki.
+
+- v0.4.0 (primeira passagem do BossDirector):
+  - Detecção de boss de arena (ll.raidboss) e fases por 1/3 da vida (títulos/sons).
+  - Golias: fase 2 armadura/espada de ferro por nível; fase 3 evento \"PROTEJA OS VILLAGERS\" (nomes aleatórios), zumbis extras, zumbi alfa se villagers morrerem.
+  - Rei Esqueleto: fase 2 \"momento enlouquecer\" (rajada circular de flechas + movimento errático); fase 3 alterna arco/espada netherite e invoca esqueletos.
+  - Rainha Aranha: fase 2 teias nos jogadores; fase 3 salto/levitação e chuva de poções de veneno; aranhas minion deixam teia ao morrer.
+  - Devorador: fase 2 cargas com trilha de partículas vermelhas (3x) e atordoamento ao final; fase 3 6 cargas mais rápidas + onda de invasores.
+  - Lorde das Cinzas: intro com falas, subordinado (wither skeleton equipado), sequência de trava/dano até meio coração/cura/liberação; fase 2 transformação progressiva do chão + wither skulls; fase 3 armadura/espada netherite e mais velocidade.
+  - Arquimago/Disciplo do I8: teleporte + invocações; fase 2 pentagrama + animais reforçados; fase 3 ciclo de escudo com 3 cristais do End para quebrar.
+  - The Abyss: dano base nerfado, efeito de \"medo\"/heartbeat; fase 2 escuridão + \"AGACHE-SE\" + relíquia para pegar + punição controlada para quem não agacha; fase 3 rajadas sônicas direcionais e rajadas do chão marcadas.
+  - Limitação: sem código-fonte do LagLegalMastery, habilidades internas originais (ex.: explosão) não foram removidas no código original; o diretor adiciona mecânicas por cima.

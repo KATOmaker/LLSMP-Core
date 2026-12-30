@@ -1,0 +1,853 @@
+package br.com.llsmp.core;
+
+import java.util.*;
+import org.bukkit.*;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.*;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Vector;
+
+final class BossDirector implements Listener {
+    private final LLSMPCore plugin;
+    private final Map<UUID, Fight> fights = new HashMap<>();
+    private final Random rng = new Random();
+
+    BossDirector(LLSMPCore plugin) { this.plugin = plugin; }
+
+    void start() {
+        new BukkitRunnable() {
+            @Override public void run() { tick(); }
+        }.runTaskTimer(plugin, 40L, 20L);
+    }
+
+    @EventHandler
+    public void onDeath(EntityDeathEvent e) {
+        Fight f = fights.remove(e.getEntity().getUniqueId());
+        if (f != null) {
+            f.cleanup();
+            if (f.id.equals("ash_lord")) {
+                for (Player p : e.getEntity().getWorld().getPlayers()) {
+                    if (p.getLocation().distanceSquared(e.getEntity().getLocation()) <= 1600) {
+                        p.sendMessage("§c[Lorde das Cinzas] §fIsso ainda não acabou...");
+                        p.setHealth(Math.max(1.0, 1.0));
+                        p.sendMessage("§4Você sente o último suspiro do Lorde das Cinzas...");
+                    }
+                }
+            }
+        }
+        // spider queen: leave cobweb
+        if (e.getEntity().getType() == EntityType.CAVE_SPIDER || e.getEntity().getType() == EntityType.SPIDER) {
+            if (e.getEntity().getScoreboardTags().contains("ll.bossminion")) {
+                Block b = e.getEntity().getLocation().getBlock();
+                if (b.getType() == Material.AIR) b.setType(Material.COBWEB);
+            }
+        }
+    }
+
+    private void tick() {
+        // discover bosses
+        for (World w : Bukkit.getWorlds()) {
+            if (!isArenaWorld(w)) continue;
+            for (LivingEntity le : w.getLivingEntities()) {
+                if (!le.getScoreboardTags().contains("ll.raidboss")) continue;
+                if (le.isDead() || !le.isValid()) continue;
+                fights.computeIfAbsent(le.getUniqueId(), id -> new Fight(id, le));
+            }
+        }
+        // tick fights
+        Iterator<Map.Entry<UUID, Fight>> it = fights.entrySet().iterator();
+        while (it.hasNext()) {
+            Fight f = it.next().getValue();
+            if (f.entity == null || f.entity.isDead() || !f.entity.isValid()) { f.cleanup(); it.remove(); continue; }
+            f.tick();
+        }
+    }
+
+    private boolean isArenaWorld(World w) {
+        String n = w.getName().toLowerCase(Locale.ROOT);
+        return n.contains("boss") || n.contains("arena") || n.contains("hush");
+    }
+
+    private final class Fight {
+        final UUID uuid;
+        LivingEntity entity;
+        String id;
+        int phase = 1;
+        int age = 0;
+        int cdA = 0; int cdB = 0; int cdC = 0;
+        boolean introDone = false;
+        boolean minionWaveDone = false;
+        boolean abyssDark = false;
+        int abyssDarkTicks = 0;
+        Location abyssItemLoc = null;
+        int chargeCount = 0;
+        boolean charging = false;
+        Vector chargeDir = null;
+        int shieldCycles = 0;
+        int lastShieldHealthMark = 100;
+        List<UUID> crystals = new ArrayList<>();
+        List<UUID> shieldBlocks = new ArrayList<>();
+        UUID subordinate = null;
+
+        Fight(UUID uuid, LivingEntity entity) {
+            this.uuid = uuid; this.entity = entity; this.id = detectBossId(entity);
+            normalizeName(entity, id);
+            // abyss nerf
+            if (id.equals("abyss")) {
+                AttributeInstance dmg = entity.getAttribute(Attribute.ATTACK_DAMAGE);
+                if (dmg != null) dmg.setBaseValue(Math.min(dmg.getBaseValue(), 14.0));
+            }
+        }
+
+        void tick() {
+            age++; if (cdA>0) cdA--; if (cdB>0) cdB--; if (cdC>0) cdC--;
+            double max = attr(entity, Attribute.MAX_HEALTH, 100);
+            double hp = entity.getHealth();
+            int newPhase = hp <= max/3.0 ? 3 : (hp <= (max*2.0)/3.0 ? 2 : 1);
+            if (newPhase > phase) { phase = newPhase; onPhaseStart(); }
+            switch (id) {
+                case "golias" -> tickGolias();
+                case "skeleton_king" -> tickSkeleton();
+                case "spider_queen" -> tickSpider();
+                case "devourer" -> tickDevourer();
+                case "ash_lord" -> tickAshLord();
+                case "archmage" -> tickArchmage();
+                case "abyss" -> tickAbyss();
+            }
+        }
+
+        void onPhaseStart() {
+            String name = BossWeapons.bossName(id);
+            for (Player p : nearbyPlayers(entity.getLocation(), 50)) {
+                p.sendTitle("§c" + name, "§eFase " + phase, 10, 50, 10);
+                p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.4f);
+            }
+            if (id.equals("golias")) {
+                if (phase == 2) giveGoliasArmor();
+                if (phase == 3) startGoliasVillagerEvent();
+            }
+            if (id.equals("spider_queen") && phase == 3) spiderAirPoison();
+            if (id.equals("ash_lord")) {
+                if (phase == 2) { broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fSinta o chão arder!"); }
+                if (phase == 3) { giveAshLordPhase3(); broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fAgora você verá meu poder real!"); }
+            }
+            if (id.equals("archmage")) {
+                if (phase == 2) broadcast(entity.getWorld(), "§5[Disciplo do I8] §fCriaturas, atendam ao meu chamado!");
+                if (phase == 3) startArchmageShieldCycle();
+            }
+            if (id.equals("abyss")) {
+                broadcast(entity.getWorld(), "§3[The Abyss] §fA escuridão se aproxima...");
+            }
+        }
+
+        void tickGolias() {
+            // phase 2: stronger hits (give iron shovel)
+            if (phase >= 2 && entity.getEquipment() != null && entity.getEquipment().getItemInMainHand().getType() != Material.IRON_SHOVEL) {
+                entity.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SHOVEL));
+                entity.getEquipment().setItemInMainHandDropChance(0f);
+            }
+            // phase 3: can repeat villager event
+            if (phase >= 3 && cdA == 0) { startGoliasVillagerEvent(); cdA = 45 * 20; }
+            // summon extra zombies in phase 3
+            if (phase >= 3 && cdB == 0) {
+                for (int i=0;i<3;i++) spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16.0);
+                cdB = 20 * 20;
+            }
+        }
+
+        void giveGoliasArmor() {
+            if (entity.getEquipment() == null) return;
+            int lvl = avgPlayerLevel(entity.getLocation(), 40);
+            Material chest = lvl >= 40 ? Material.DIAMOND_CHESTPLATE : (lvl >= 25 ? Material.IRON_CHESTPLATE : Material.LEATHER_CHESTPLATE);
+            Material legs = lvl >= 40 ? Material.DIAMOND_LEGGINGS : (lvl >= 25 ? Material.IRON_LEGGINGS : Material.LEATHER_LEGGINGS);
+            Material boots = lvl >= 40 ? Material.DIAMOND_BOOTS : (lvl >= 25 ? Material.IRON_BOOTS : Material.LEATHER_BOOTS);
+            entity.getEquipment().setChestplate(new ItemStack(chest));
+            entity.getEquipment().setLeggings(new ItemStack(legs));
+            entity.getEquipment().setBoots(new ItemStack(boots));
+            entity.getEquipment().setItemInMainHand(new ItemStack(Material.IRON_SHOVEL));
+            entity.getEquipment().setChestplateDropChance(0f); entity.getEquipment().setLeggingsDropChance(0f); entity.getEquipment().setBootsDropChance(0f); entity.getEquipment().setItemInMainHandDropChance(0f);
+        }
+
+        void startGoliasVillagerEvent() {
+            int lvl = avgPlayerLevel(entity.getLocation(), 40);
+            int count = Math.max(3, Math.min(5, 3 + (lvl/20)));
+            List<Player> players = nearbyPlayers(entity.getLocation(), 40);
+            for (Player p : players) { p.sendTitle("§aPROTEJA OS VILLAGERS", "§fNão deixe eles morrerem!", 10, 60, 10); }
+            String[] names = {"Joao","Maria","Pedro","Ana","Carlos","Lia","Rafa","Bruno","Mila","Tomas","Nina","Davi","Luna","Beto","Iris","Vitor","Helena","Caio","Sofia","Leo","Clara","Igor","Yara","Enzo","Lara"};
+            List<Villager> villagers = new ArrayList<>();
+            for (int i=0;i<count;i++) {
+                Location s = entity.getLocation().clone().add(rng.nextInt(7)-3, 0, rng.nextInt(7)-3);
+                Villager v = (Villager) entity.getWorld().spawnEntity(s, EntityType.VILLAGER);
+                v.setCustomName(names[rng.nextInt(names.length)]);
+                v.setCustomNameVisible(true);
+                Villager.Profession[] profs = Villager.Profession.values(); v.setProfession(profs[rng.nextInt(profs.length)]);
+                v.addScoreboardTag("ll.golias.villager");
+                v.setPersistent(false);
+                villagers.add(v);
+            }
+            // freeze boss briefly
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*10, 6, false, false));
+            new BukkitRunnable() {
+                int t = 0;
+                @Override public void run() {
+                    t += 2;
+                    if (entity.isDead() || !entity.isValid()) { cleanupVillagers(villagers, false); cancel(); return; }
+                    if (t >= 20) { // 20 seconds
+                        boolean allAlive = villagers.stream().allMatch(v -> v != null && !v.isDead() && v.isValid());
+                        cleanupVillagers(villagers, !allAlive);
+                        if (allAlive) {
+                            broadcast(entity.getWorld(), "§a[Golias] §fOs villagers foram protegidos! A luta continua!");
+                        } else {
+                            broadcast(entity.getWorld(), "§c[Golias] §fOs villagers caíram... zumbis alfa surgiram!");
+                            for (Villager v : villagers) {
+                                if (v != null && (v.isDead() || !v.isValid())) {
+                                    spawnAlphaZombie(v.getLocation());
+                                }
+                            }
+                        }
+                        cancel();
+                        return;
+                    }
+                    // spawn zombies around
+                    if (t % 4 == 0) spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20.0);
+                }
+            }.runTaskTimer(plugin, 40L, 40L);
+        }
+
+        void cleanupVillagers(List<Villager> villagers, boolean transformDead) {
+            for (Villager v : villagers) {
+                if (v != null && !v.isDead() && v.isValid()) v.remove();
+            }
+        }
+
+        void spawnAlphaZombie(Location loc) {
+            Zombie z = (Zombie) loc.getWorld().spawnEntity(loc, EntityType.ZOMBIE);
+            z.setCustomName("§cZumbi Alfa");
+            z.setCustomNameVisible(true);
+            AttributeInstance hp = z.getAttribute(Attribute.MAX_HEALTH); if (hp != null) { hp.setBaseValue(60); z.setHealth(60); }
+            AttributeInstance dmg = z.getAttribute(Attribute.ATTACK_DAMAGE); if (dmg != null) dmg.setBaseValue(10);
+            if (z.getEquipment() != null) {
+                z.getEquipment().setHelmet(ench(new ItemStack(Material.IRON_HELMET)));
+                z.getEquipment().setChestplate(ench(new ItemStack(Material.IRON_CHESTPLATE)));
+                z.getEquipment().setLeggings(ench(new ItemStack(Material.IRON_LEGGINGS)));
+                z.getEquipment().setBoots(ench(new ItemStack(Material.IRON_BOOTS)));
+                z.getEquipment().setItemInMainHand(enchSword());
+                z.getEquipment().setHelmetDropChance(0f); z.getEquipment().setChestplateDropChance(0f); z.getEquipment().setLeggingsDropChance(0f); z.getEquipment().setBootsDropChance(0f); z.getEquipment().setItemInMainHandDropChance(0f);
+            }
+            z.addScoreboardTag("ll.bossminion");
+            z.setPersistent(false);
+        }
+
+        void tickSkeleton() {
+            if (phase >= 2 && cdA == 0) {
+                // "momento enlouquecer": spin and shoot arrows around
+                cdA = 12 * 20;
+                new BukkitRunnable() {
+                    int t=0;
+                    @Override public void run() {
+                        if (entity.isDead() || !entity.isValid()) { cancel(); return; }
+                        t++;
+                        Location loc = entity.getLocation();
+                        double angle = (t * 40) % 360;
+                        for (int i=0;i<4;i++) {
+                            double a = Math.toRadians(angle + i*90);
+                            Vector dir = new Vector(Math.cos(a), 0.15, Math.sin(a)).normalize().multiply(1.4);
+                            Arrow ar = entity.getWorld().spawnArrow(entity.getEyeLocation(), dir, 1.6f, 8f);
+                            ar.setShooter(entity);
+                            ar.setDamage(6);
+                        }
+                        // move erratically
+                        entity.setVelocity(new Vector((rng.nextDouble()-0.5)*0.6, 0.1, (rng.nextDouble()-0.5)*0.6));
+                        if (t >= 20) cancel();
+                    }
+                }.runTaskTimer(plugin, 0L, 4L);
+            }
+            if (phase >= 3) {
+                // switch between bow and netherite sword
+                if (cdB == 0) {
+                    cdB = 10 * 20;
+                    boolean useSword = (age / 100) % 2 == 0;
+                    if (entity.getEquipment() != null) {
+                        entity.getEquipment().setItemInMainHand(new ItemStack(useSword ? Material.NETHERITE_SWORD : Material.BOW));
+                        entity.getEquipment().setItemInMainHandDropChance(0f);
+                    }
+                    if (useSword) {
+                        Player target = nearestPlayer(entity.getLocation(), 30);
+                        if (target != null) entity.setVelocity(target.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(0.8));
+                    }
+                }
+                if (cdC == 0) {
+                    cdC = 25 * 20;
+                    for (int i=0;i<2;i++) spawnMinion(EntityType.SKELETON, entity.getLocation(), 16.0);
+                    spawnMinion(EntityType.STRAY, entity.getLocation(), 16.0);
+                }
+            }
+        }
+
+        void tickSpider() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 8 * 20;
+                // web trap targets
+                for (Player p : nearbyPlayers(entity.getLocation(), 25)) {
+                    Block b = p.getLocation().getBlock();
+                    if (b.getType() == Material.AIR) b.setType(Material.COBWEB);
+                    Block b2 = p.getLocation().clone().add(0,1,0).getBlock();
+                    if (rng.nextBoolean() && b2.getType() == Material.AIR) b2.setType(Material.COBWEB);
+                    p.sendMessage("§2[Rainha Aranha] §fVocê foi preso em teias!");
+                }
+            }
+            if (phase >= 3 && cdB == 0) {
+                spiderAirPoison();
+                cdB = 30 * 20;
+            }
+        }
+
+        void spiderAirPoison() {
+            List<Player> players = nearbyPlayers(entity.getLocation(), 35);
+            if (players.isEmpty()) return;
+            Location center = entity.getLocation().clone();
+            entity.teleport(center.add(0, 3, 0));
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 60, 1, false, false));
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.SLOW_FALLING, 100, 0, false, false));
+            int lvl = avgPlayerLevel(entity.getLocation(), 40);
+            int shots = Math.max(5, Math.min(10, 4 + players.size() + (lvl/15)));
+            new BukkitRunnable() {
+                int n=0;
+                @Override public void run() {
+                    if (entity.isDead() || !entity.isValid() || n >= shots) { cancel(); return; }
+                    for (Player p : nearbyPlayers(entity.getLocation(), 35)) {
+                        ThrownPotion pot = (ThrownPotion) entity.getWorld().spawnEntity(entity.getEyeLocation(), EntityType.SPLASH_POTION);
+                        ItemStack item = new ItemStack(Material.SPLASH_POTION);
+                        ItemMeta meta = item.getItemMeta();
+                        if (meta instanceof org.bukkit.inventory.meta.PotionMeta pm) {
+                            pm.addCustomEffect(new PotionEffect(PotionEffectType.POISON, 20*6, 1), true);
+                            pm.addCustomEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*4, 1), true);
+                            item.setItemMeta(pm);
+                        }
+                        pot.setItem(item);
+                        Vector dir = p.getEyeLocation().toVector().subtract(entity.getEyeLocation().toVector()).normalize().multiply(0.9);
+                        pot.setVelocity(dir);
+                    }
+                    n++;
+                }
+            }.runTaskTimer(plugin, 10L, 10L);
+        }
+
+        void tickDevourer() {
+            if (phase < 2) return;
+            if (cdA == 0 && !charging) {
+                cdA = phase >= 3 ? 10 * 20 : 15 * 20;
+                startDevourerCharges();
+            }
+        }
+
+        void startDevourerCharges() {
+            int total = phase >= 3 ? 6 : 3;
+            chargeCount = 0; charging = true;
+            new BukkitRunnable() {
+                @Override public void run() {
+                    if (entity.isDead() || !entity.isValid() || chargeCount >= total) {
+                        charging = false;
+                        if (phase >= 2) {
+                            // stun at end of sequence
+                            stunEntity(entity, 20 * 4);
+                            broadcast(entity.getWorld(), "§4[Devorador] §fO Devorador está atordoado! Ataquem agora!");
+                        }
+                        cancel(); return;
+                    }
+                    Player target = nearestPlayer(entity.getLocation(), 30);
+                    if (target == null) { cancel(); charging=false; return; }
+                    Vector dir = target.getLocation().toVector().subtract(entity.getLocation().toVector());
+                    dir.setY(0); if (dir.lengthSquared() < 0.001) dir = new Vector(1,0,0);
+                    dir = dir.normalize();
+                    chargeDir = dir.clone();
+                    // show red particle path
+                    Location start = entity.getLocation().clone();
+                    for (int i=1;i<=20;i++) {
+                        Location p = start.clone().add(dir.clone().multiply(i));
+                        entity.getWorld().spawnParticle(Particle.DUST, p.add(0,1,0), 4, 0.1,0.1,0.1, new Particle.DustOptions(Color.RED, 1.5f));
+                    }
+                    // charge
+                    Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                        if (entity.isDead() || !entity.isValid()) return;
+                        double speed = phase >= 3 ? 1.8 : 1.2;
+                        entity.setVelocity(chargeDir.clone().multiply(speed).setY(0.2));
+                        entity.getWorld().playSound(entity.getLocation(), Sound.ENTITY_RAVAGER_ROAR, 1f, 0.8f);
+                    }, 20L);
+                    chargeCount++;
+                }
+            }.runTaskTimer(plugin, 0L, 30L);
+            if (phase >= 3 && !minionWaveDone) {
+                minionWaveDone = true;
+                triggerDevourerRaid();
+            }
+        }
+
+        void triggerDevourerRaid() {
+            List<Player> players = nearbyPlayers(entity.getLocation(), 40);
+            int lvl = avgPlayerLevel(entity.getLocation(), 40);
+            int count = Math.max(3, Math.min(12, players.size() * 2 + (lvl / 10)));
+            broadcast(entity.getWorld(), "§6[Devorador] §cUma invasão foi atraída pelo caos!");
+            for (int i=0;i<count;i++) {
+                EntityType type = (i % 3 == 0) ? EntityType.PILLAGER : (i % 3 == 1 ? EntityType.VINDICATOR : EntityType.WITCH);
+                LivingEntity m = (LivingEntity) entity.getWorld().spawnEntity(entity.getLocation().clone().add(rng.nextInt(10)-5,0,rng.nextInt(10)-5), type);
+                m.addScoreboardTag("ll.bossminion");
+                m.setPersistent(false);
+            }
+        }
+
+        void tickAshLord() {
+            if (!introDone) {
+                introDone = true;
+                broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fVocê não é digno do meu poder.");
+                // freeze boss and spawn subordinate
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*60*5, 10, false, false));
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20*60*5, 0, false, false));
+                LivingEntity sub = (LivingEntity) entity.getWorld().spawnEntity(entity.getLocation().clone().add(2,0,2), EntityType.WITHER_SKELETON);
+                sub.setCustomName("§6Subordinado do Lorde das Cinzas");
+                sub.setCustomNameVisible(true);
+                AttributeInstance hp = sub.getAttribute(Attribute.MAX_HEALTH); if (hp!=null){ hp.setBaseValue(120); sub.setHealth(120); }
+                if (sub.getEquipment()!=null) {
+                    ItemStack helm = new ItemStack(Material.DIAMOND_HELMET); ItemStack chest = new ItemStack(Material.DIAMOND_CHESTPLATE);
+                    ItemStack legs = new ItemStack(Material.DIAMOND_LEGGINGS); ItemStack boots = new ItemStack(Material.DIAMOND_BOOTS);
+                    for (ItemStack a : new ItemStack[]{helm,chest,legs,boots}) a.addUnsafeEnchantment(Enchantment.PROTECTION, 2);
+                    ItemStack sword = new ItemStack(Material.DIAMOND_SWORD); sword.addUnsafeEnchantment(Enchantment.SHARPNESS, 3);
+                    sub.getEquipment().setHelmet(helm); sub.getEquipment().setChestplate(chest); sub.getEquipment().setLeggings(legs); sub.getEquipment().setBoots(boots); sub.getEquipment().setItemInMainHand(sword);
+                    sub.getEquipment().setHelmetDropChance(0f); sub.getEquipment().setChestplateDropChance(0f); sub.getEquipment().setLeggingsDropChance(0f); sub.getEquipment().setBootsDropChance(0f); sub.getEquipment().setItemInMainHandDropChance(0f);
+                }
+                sub.addScoreboardTag("ll.bossminion");
+                subordinate = sub.getUniqueId();
+            }
+            // wait for subordinate death
+            if (subordinate != null) {
+                Entity sub = Bukkit.getEntity(subordinate);
+                if (sub == null || sub.isDead() || !sub.isValid()) {
+                    subordinate = null;
+                    broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fSe quer que as coisas saiam como planejado, faça você mesmo.");
+                    // dramatic sequence
+                    List<Player> players = nearbyPlayers(entity.getLocation(), 40);
+                    for (Player p : players) {
+                        p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*8, 10, false, false));
+                        p.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 20*8, 128, false, false)); // cannot jump
+                    }
+                    new BukkitRunnable() {
+                        int step = 0;
+                        @Override public void run() {
+                            List<Player> ps = nearbyPlayers(entity.getLocation(), 40);
+                            if (step == 0) {
+                                for (Player p : ps) { p.damage(0.1); p.setHealth(Math.max(1.0, p.getHealth() - 4.0)); }
+                            } else if (step < 6) {
+                                for (Player p : ps) { if (p.getHealth() > 1.0) { p.damage(0.1); p.setHealth(Math.max(1.0, p.getHealth() - 4.0)); } }
+                            } else if (step == 6) {
+                                broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fVocês são fracos.");
+                            } else if (step == 9) {
+                                broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fVou fazer com que sejam dignos de mim.");
+                                for (Player p : ps) {
+                                    p.setHealth(Math.max(1.0, p.getAttribute(Attribute.MAX_HEALTH).getValue()));
+                                    p.setFoodLevel(20); p.setSaturation(20f);
+                                    p.removePotionEffect(PotionEffectType.SLOWNESS);
+                                    p.removePotionEffect(PotionEffectType.JUMP_BOOST);
+                                }
+                                entity.removePotionEffect(PotionEffectType.SLOWNESS);
+                                entity.removePotionEffect(PotionEffectType.RESISTANCE);
+                                cancel();
+                                return;
+                            }
+                            step++;
+                        }
+                    }.runTaskTimer(plugin, 20L, 20L);
+                }
+                return;
+            }
+
+            if (phase >= 2 && cdA == 0) {
+                cdA = 6 * 20;
+                ashLordLavaSpread();
+            }
+            if (phase >= 2 && cdB == 0) {
+                cdB = 8 * 20;
+                // shoot wither skulls
+                for (Player p : nearbyPlayers(entity.getLocation(), 30)) {
+                    Vector dir = p.getEyeLocation().toVector().subtract(entity.getEyeLocation().toVector()).normalize().multiply(phase >= 3 ? 1.4 : 0.7);
+                    WitherSkull skull = (WitherSkull) entity.getWorld().spawnEntity(entity.getEyeLocation(), EntityType.WITHER_SKULL);
+                    skull.setDirection(dir);
+                    skull.setVelocity(dir);
+                    skull.setShooter(entity);
+                    skull.setIsIncendiary(false);
+                    skull.setYield(0f);
+                }
+            }
+            if (phase >= 3) {
+                // move faster
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 40, 1, false, false));
+            }
+        }
+
+        void giveAshLordPhase3() {
+            if (entity.getEquipment() == null) return;
+            entity.getEquipment().setHelmet(enchProt(new ItemStack(Material.NETHERITE_HELMET)));
+            entity.getEquipment().setChestplate(enchProt(new ItemStack(Material.NETHERITE_CHESTPLATE)));
+            entity.getEquipment().setLeggings(enchProt(new ItemStack(Material.NETHERITE_LEGGINGS)));
+            entity.getEquipment().setBoots(enchProt(new ItemStack(Material.NETHERITE_BOOTS)));
+            ItemStack sword = new ItemStack(Material.NETHERITE_SWORD); sword.addUnsafeEnchantment(Enchantment.SHARPNESS, 3);
+            entity.getEquipment().setItemInMainHand(sword);
+            entity.getEquipment().setHelmetDropChance(0f); entity.getEquipment().setChestplateDropChance(0f); entity.getEquipment().setLeggingsDropChance(0f); entity.getEquipment().setBootsDropChance(0f); entity.getEquipment().setItemInMainHandDropChance(0f);
+        }
+
+        void ashLordLavaSpread() {
+            Location c = entity.getLocation();
+            int r = 10;
+            for (int x=-r;x<=r;x++) for (int z=-r;z<=r;z++) {
+                if (x*x+z*z > r*r) continue;
+                if (rng.nextDouble() > 0.15) continue;
+                Block b = c.getWorld().getHighestBlockAt(c.getBlockX()+x, c.getBlockZ()+z).getRelative(0,0,0);
+                // find ground near boss level
+                Block ground = c.clone().add(x, -1, z).getBlock();
+                for (int dy=2; dy>=-3; dy--) {
+                    Block t = c.clone().add(x, dy, z).getBlock();
+                    if (t.getType().isSolid() && t.getType()!=Material.BEDROCK && t.getType()!=Material.BARRIER) { ground = t; break; }
+                }
+                Material m = ground.getType();
+                if (m==Material.BEDROCK || m==Material.BARRIER || m==Material.END_PORTAL_FRAME) continue;
+                if (m == Material.LAVA || m == Material.MAGMA_BLOCK) { ground.setType(Material.LAVA); continue; }
+                if (m == Material.CRYING_OBSIDIAN) { ground.setType(Material.MAGMA_BLOCK); continue; }
+                if (m == Material.OBSIDIAN || m == Material.STONE || m == Material.COBBLESTONE || m == Material.DEEPSLATE) { ground.setType(Material.CRYING_OBSIDIAN); continue; }
+                if (m.isSolid()) ground.setType(Material.STONE);
+            }
+        }
+
+        void tickArchmage() {
+            // rename display
+            if (entity.getCustomName() != null && entity.getCustomName().contains("Arquimago")) {
+                entity.setCustomName(entity.getCustomName().replace("Arquimago", "Disciplo do I8"));
+            }
+            if (cdA == 0) {
+                cdA = 8 * 20;
+                // teleport
+                Location base = entity.getLocation();
+                Location tp = base.clone().add(rng.nextInt(16)-8, 0, rng.nextInt(16)-8);
+                tp.setY(base.getY());
+                entity.teleport(tp);
+                entity.getWorld().spawnParticle(Particle.PORTAL, tp, 40, 0.5,1,0.5, 0.1);
+            }
+            if (cdB == 0) {
+                cdB = phase == 1 ? 18*20 : 14*20;
+                // summon mobs
+                spawnMinion(EntityType.VEX, entity.getLocation(), 16);
+                spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16);
+                spawnMinion(EntityType.SKELETON, entity.getLocation(), 16);
+                if (phase >= 2) {
+                    // pentagram: particles in circle + animals
+                    Location c = entity.getLocation();
+                    for (int i=0;i<36;i++) {
+                        double a = Math.toRadians(i*10);
+                        c.getWorld().spawnParticle(Particle.WITCH, c.clone().add(Math.cos(a)*4,0.1,Math.sin(a)*4), 2,0,0,0,0);
+                    }
+                    spawnStrongAnimal(EntityType.SNIFFER);
+                    spawnStrongAnimal(EntityType.POLAR_BEAR);
+                    spawnStrongAnimal(EntityType.PANDA);
+                    spawnStrongAnimal(EntityType.FROG);
+                    spawnStrongAnimal(EntityType.FOX);
+                    broadcast(entity.getWorld(), "§5[Disciplo do I8] §fO pentagrama responde ao meu chamado!");
+                }
+            }
+            if (phase >= 3 && cdC == 0 && crystals.isEmpty()) {
+                startArchmageShieldCycle();
+                cdC = 35 * 20;
+            }
+            if (phase >= 3) {
+                // if crystals all broken, drop shield
+                crystals.removeIf(id -> { Entity e = Bukkit.getEntity(id); return e==null || e.isDead() || !e.isValid(); });
+                if (!shieldBlocks.isEmpty() && crystals.isEmpty()) {
+                    clearShield();
+                    broadcast(entity.getWorld(), "§aO escudo do Disciplo do I8 caiu!");
+                    entity.removePotionEffect(PotionEffectType.RESISTANCE);
+                }
+                // push players and restore shield on damage threshold
+                double max = attr(entity, Attribute.MAX_HEALTH, 100);
+                double pct = (entity.getHealth()/max)*100.0;
+                if (shieldCycles > 0 && shieldCycles < 3 && pct < lastShieldHealthMark - 10) {
+                    lastShieldHealthMark = (int)pct;
+                    for (Player p : nearbyPlayers(entity.getLocation(), 10)) {
+                        Vector v = p.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.8).setY(0.6);
+                        p.setVelocity(v);
+                        p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 5, false, false));
+                    }
+                    startArchmageShieldCycle();
+                }
+            }
+        }
+
+        void startArchmageShieldCycle() {
+            if (phase < 3) return;
+            if (shieldCycles >= 3) return;
+            clearShield();
+            crystals.clear();
+            shieldCycles++;
+            Location c = entity.getLocation().clone();
+            // shield ring
+            for (int i=0;i<24;i++) {
+                double a = Math.toRadians(i*15);
+                Block b = c.clone().add(Math.cos(a)*3, 0, Math.sin(a)*3).getBlock();
+                if (b.getType() == Material.AIR) b.setType(Material.PURPLE_STAINED_GLASS);
+                Block b2 = b.getRelative(0,1,0); if (b2.getType()==Material.AIR) b2.setType(Material.PURPLE_STAINED_GLASS);
+            }
+            // simpler: store locations by placing blocks and not tracking UUIDs badly
+            // pillars/crystals
+            for (int i=0;i<3;i++) {
+                double a = Math.toRadians(i*120);
+                Location pLoc = c.clone().add(Math.cos(a)*8, 0, Math.sin(a)*8);
+                Block base = pLoc.getBlock(); if (base.getType()==Material.AIR) base.setType(Material.OBSIDIAN);
+                Block top = base.getRelative(0,1,0); if (top.getType()==Material.AIR) top.setType(Material.OBSIDIAN);
+                EnderCrystal crystal = (EnderCrystal) c.getWorld().spawnEntity(top.getRelative(0,1,0).getLocation().add(0.5,0,0.5), EntityType.END_CRYSTAL);
+                crystal.setShowingBottom(false);
+                crystal.setInvulnerable(false);
+                crystal.addScoreboardTag("ll.archmage.crystal");
+                crystals.add(crystal.getUniqueId());
+                // beam marker particle task
+            }
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20*60, 4, false, false));
+            for (Player p : nearbyPlayers(c, 40)) {
+                p.sendTitle("§5Quebre os Pilares!", "§fDestrua os cristais do End", 10, 60, 10);
+                p.sendMessage("§5[Disciplo do I8] §fVocês nunca quebrarão meu escudo!");
+            }
+        }
+
+        void clearShield() {
+            if (entity == null) return;
+            Location c = entity.getLocation();
+            int r=5;
+            for (int x=-r;x<=r;x++) for (int y=-1;y<=3;y++) for (int z=-r;z<=r;z++) {
+                Block b = c.clone().add(x,y,z).getBlock();
+                if (b.getType()==Material.PURPLE_STAINED_GLASS) b.setType(Material.AIR);
+            }
+        }
+
+        void tickAbyss() {
+            // rename
+            if (entity.getCustomName() != null && entity.getCustomName().toLowerCase(Locale.ROOT).contains("abismo")) {
+                entity.setCustomName(entity.getCustomName().replace("O Abismo","The Abyss").replace("Abismo","The Abyss"));
+            }
+            // trembling fear effect (visual)
+            if (age % 40 == 0) {
+                for (Player p : nearbyPlayers(entity.getLocation(), 30)) {
+                    p.spawnParticle(Particle.SCULK_SOUL, p.getLocation().add(0,1,0), 8, 0.3,0.5,0.3, 0.01);
+                    p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 0.5f, 1f);
+                }
+            }
+            // nerf warden melee feel by giving players brief resistance periodically? no, better keep boss strong but fair.
+            if (phase >= 2 && cdA == 0 && !abyssDark) {
+                abyssDark = true; abyssDarkTicks = 20 * 20; cdA = 45 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 40)) {
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20*20, 0, false, false));
+                    p.sendTitle("§3AGACHE-SE", "§fO Warden perdeu vocês de vista...", 10, 60, 10);
+                }
+                // place sculk decoration around
+                Location c = entity.getLocation();
+                for (int x=-8;x<=8;x++) for (int z=-8;z<=8;z++) {
+                    if (rng.nextDouble()>0.2) continue;
+                    Block b = c.clone().add(x,-1,z).getBlock();
+                    if (b.getType().isSolid() && b.getType()!=Material.BEDROCK && b.getType()!=Material.BARRIER) b.setType(Material.SCULK);
+                }
+                // drop relic item
+                Location itemLoc = c.clone().add(rng.nextInt(12)-6, 1, rng.nextInt(12)-6);
+                ItemStack relic = new ItemStack(Material.ECHO_SHARD);
+                ItemMeta meta = relic.getItemMeta(); meta.setDisplayName("§3Relíquia do Abismo"); relic.setItemMeta(meta);
+                Item dropped = c.getWorld().dropItem(itemLoc, relic);
+                dropped.setGlowing(true);
+                dropped.setUnlimitedLifetime(true);
+                abyssItemLoc = itemLoc;
+                dropped.addScoreboardTag("ll.abyss.relic");
+            }
+            if (abyssDark) {
+                abyssDarkTicks--;
+                // punish standing players (controlled damage)
+                for (Player p : nearbyPlayers(entity.getLocation(), 35)) {
+                    if (!p.isSneaking() && rng.nextDouble() < 0.08) {
+                        p.damage(8.0, entity);
+                        p.sendMessage("§3[The Abyss] §cO Warden ouviu você! Agache-se!");
+                        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 1f, 1f);
+                    }
+                }
+                // check relic pickup
+                boolean relicGone = true;
+                for (Entity e : entity.getWorld().getNearbyEntities(entity.getLocation(), 40, 20, 40)) {
+                    if (e instanceof Item it && it.getScoreboardTags().contains("ll.abyss.relic")) { relicGone = false; break; }
+                }
+                if (relicGone || abyssDarkTicks <= 0) {
+                    abyssDark = false;
+                    for (Player p : nearbyPlayers(entity.getLocation(), 40)) {
+                        p.removePotionEffect(PotionEffectType.DARKNESS);
+                        p.sendTitle("§aSeguro!", "§fA escuridão recuou.", 10, 40, 10);
+                    }
+                }
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 12 * 20;
+                abyssSonicBursts();
+            }
+            if (phase >= 3 && cdC == 0) {
+                cdC = 16 * 20;
+                abyssGroundBursts();
+            }
+        }
+
+        void abyssSonicBursts() {
+            Location c = entity.getLocation().clone();
+            broadcast(entity.getWorld(), "§3[The Abyss] §fRajadas sônicas!");
+            // 4 directions then diagonals
+            new BukkitRunnable() {
+                int step = 0;
+                @Override public void run() {
+                    if (entity.isDead() || !entity.isValid() || step >= 2) { cancel(); return; }
+                    List<Vector> dirs = new ArrayList<>();
+                    if (step == 0) {
+                        dirs.add(new Vector(1,0,0)); dirs.add(new Vector(-1,0,0)); dirs.add(new Vector(0,0,1)); dirs.add(new Vector(0,0,-1));
+                    } else {
+                        dirs.add(new Vector(1,0,1)); dirs.add(new Vector(1,0,-1)); dirs.add(new Vector(-1,0,1)); dirs.add(new Vector(-1,0,-1));
+                    }
+                    for (Vector d : dirs) {
+                        for (int i=1;i<=18;i++) {
+                            Location p = c.clone().add(d.clone().normalize().multiply(i)).add(0,1,0);
+                            entity.getWorld().spawnParticle(Particle.SONIC_BOOM, p, 1, 0,0,0,0);
+                            for (Player pl : nearbyPlayers(p, 2.0)) {
+                                pl.damage(10.0, entity);
+                                pl.setVelocity(d.clone().normalize().multiply(1.2).setY(0.4));
+                            }
+                        }
+                    }
+                    entity.getWorld().playSound(c, Sound.ENTITY_WARDEN_SONIC_BOOM, 2f, 1f);
+                    step++;
+                }
+            }.runTaskTimer(plugin, 0L, 25L);
+        }
+
+        void abyssGroundBursts() {
+            List<Player> players = nearbyPlayers(entity.getLocation(), 30);
+            for (Player p : players) {
+                Location t = p.getLocation().getBlock().getLocation();
+                new BukkitRunnable() {
+                    int stage=0;
+                    @Override public void run() {
+                        if (stage == 0) { markGround(t, Particle.DUST, Color.RED); }
+                        else if (stage == 1) { markGround(t, Particle.DUST, Color.BLUE); }
+                        else {
+                            markGround(t, Particle.SONIC_BOOM, null);
+                            t.getWorld().playSound(t, Sound.ENTITY_WARDEN_SONIC_BOOM, 1f, 1.2f);
+                            for (Player near : nearbyPlayers(t, 2.5)) {
+                                near.damage(12.0, entity); // ignores armor feel? still damage; armor reduces but boss is strong
+                                near.setVelocity(near.getVelocity().setY(1.2));
+                                near.sendMessage("§3[The Abyss] §cRajada sônica do chão!");
+                            }
+                            cancel(); return;
+                        }
+                        stage++;
+                    }
+                }.runTaskTimer(plugin, 0L, 15L);
+            }
+        }
+
+        void markGround(Location t, Particle particle, Color color) {
+            for (int x=0;x<2;x++) for (int z=0;z<2;z++) {
+                Location p = t.clone().add(x+0.5, 0.2, z+0.5);
+                if (particle == Particle.SONIC_BOOM) t.getWorld().spawnParticle(Particle.SONIC_BOOM, p, 1,0,0,0,0);
+                else t.getWorld().spawnParticle(Particle.DUST, p, 8, 0.2,0.05,0.2, new Particle.DustOptions(color, 1.2f));
+            }
+        }
+
+        void cleanup() {
+            clearShield();
+            for (UUID id : crystals) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
+            if (subordinate != null) { Entity e = Bukkit.getEntity(subordinate); if (e != null && e.isValid() && e.getScoreboardTags().contains("ll.bossminion")) e.remove(); }
+        }
+
+        // helpers
+        List<Player> nearbyPlayers(Location loc, double r) {
+            List<Player> out = new ArrayList<>();
+            for (Entity e : loc.getWorld().getNearbyEntities(loc, r, r, r)) if (e instanceof Player p && !p.isDead() && p.getGameMode()!=GameMode.SPECTATOR) out.add(p);
+            return out;
+        }
+        Player nearestPlayer(Location loc, double r) {
+            Player best=null; double bestD=Double.MAX_VALUE;
+            for (Player p : nearbyPlayers(loc,r)) { double d=p.getLocation().distanceSquared(loc); if(d<bestD){bestD=d; best=p;} }
+            return best;
+        }
+        int avgPlayerLevel(Location loc, double r) {
+            List<Player> ps = nearbyPlayers(loc,r); if (ps.isEmpty()) return 10;
+            int sum=0; for (Player p:ps) sum += p.getLevel(); return sum/ps.size();
+        }
+        double attr(LivingEntity e, Attribute a, double def) { AttributeInstance i=e.getAttribute(a); return i==null?def:i.getValue(); }
+        void broadcast(World w, String msg) { for (Player p : w.getPlayers()) p.sendMessage(msg); }
+        void stunEntity(LivingEntity e, int ticks) {
+            e.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, ticks, 10, false, false));
+            e.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, ticks, 2, false, false));
+            e.setVelocity(new Vector(0,0,0));
+        }
+        LivingEntity spawnMinion(EntityType type, Location loc, double hp) {
+            LivingEntity m = (LivingEntity) loc.getWorld().spawnEntity(loc.clone().add(rng.nextInt(6)-3,0,rng.nextInt(6)-3), type);
+            m.addScoreboardTag("ll.bossminion");
+            m.setPersistent(false);
+            AttributeInstance mh = m.getAttribute(Attribute.MAX_HEALTH); if (mh!=null) { mh.setBaseValue(Math.max(mh.getBaseValue(), hp)); m.setHealth(Math.min(mh.getBaseValue(), hp)); }
+            return m;
+        }
+        void spawnStrongAnimal(EntityType type) {
+            LivingEntity m = (LivingEntity) entity.getWorld().spawnEntity(entity.getLocation().clone().add(rng.nextInt(6)-3,0,rng.nextInt(6)-3), type);
+            m.setCustomName("§5Invocação do Disciplo");
+            m.addScoreboardTag("ll.bossminion");
+            m.setPersistent(false);
+            AttributeInstance hp = m.getAttribute(Attribute.MAX_HEALTH); if (hp!=null){ hp.setBaseValue(60); m.setHealth(60); }
+            AttributeInstance sc = m.getAttribute(Attribute.SCALE); if (sc!=null) sc.setBaseValue(1.8);
+            AttributeInstance dmg = m.getAttribute(Attribute.ATTACK_DAMAGE); if (dmg!=null) dmg.setBaseValue(Math.max(6, dmg.getBaseValue()));
+        }
+        ItemStack ench(ItemStack it) { it.addUnsafeEnchantment(Enchantment.PROTECTION, 2); return it; }
+        ItemStack enchProt(ItemStack it) { it.addUnsafeEnchantment(Enchantment.PROTECTION, 1); return it; }
+        ItemStack enchSword() { ItemStack s = new ItemStack(Material.IRON_SWORD); s.addUnsafeEnchantment(Enchantment.SHARPNESS, 2); return s; }
+        String detectBossId(LivingEntity entity) {
+            for (String tag : entity.getScoreboardTags()) {
+                if (tag.startsWith("ll.boss.")) return BossWeapons.normalizeBossId(tag.substring("ll.boss.".length()));
+            }
+            String name = entity.getCustomName(); if (name!=null) {
+                String lower = name.replaceAll("§.","").toLowerCase(Locale.ROOT);
+                if (lower.contains("golias")) return "golias";
+                if (lower.contains("rei esqueleto") || lower.contains("skeleton")) return "skeleton_king";
+                if (lower.contains("rainha aranha") || lower.contains("aranha")) return "spider_queen";
+                if (lower.contains("devorador")) return "devourer";
+                if (lower.contains("lorde das cinzas") || lower.contains("cinzas")) return "ash_lord";
+                if (lower.contains("arquimago") || lower.contains("discip") || lower.contains("arqui")) return "archmage";
+                if (lower.contains("abismo") || lower.contains("abyss")) return "abyss";
+            }
+            return switch (entity.getType().name()) {
+                case "ZOMBIE" -> "golias";
+                case "SKELETON","STRAY" -> "skeleton_king";
+                case "SPIDER" -> "spider_queen";
+                case "RAVAGER" -> "devourer";
+                case "WITHER_SKELETON" -> "ash_lord";
+                case "EVOKER" -> "archmage";
+                case "WARDEN" -> "abyss";
+                default -> "unknown";
+            };
+        }
+        void normalizeName(LivingEntity entity, String id) {
+            if (id.equals("archmage") && entity.getCustomName()!=null && entity.getCustomName().contains("Arquimago")) {
+                entity.setCustomName(entity.getCustomName().replace("Arquimago", "Disciplo do I8"));
+            }
+            if (id.equals("abyss") && entity.getCustomName()!=null && entity.getCustomName().toLowerCase(Locale.ROOT).contains("abismo")) {
+                entity.setCustomName(entity.getCustomName().replace("O Abismo", "The Abyss").replace("Abismo", "The Abyss"));
+            }
+        }
+    }
+}
