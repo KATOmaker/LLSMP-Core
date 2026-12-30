@@ -18,7 +18,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | hush ... | npc ... | arena theme <boss>");
+            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | boss spawn <boss> [nivel] | hush ... | npc ... | arena theme <boss>");
             return true;
         }
         if (args[0].equalsIgnoreCase("reload")) {
@@ -81,6 +81,21 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cUso: /llsmp npc hush|comingsoon");
             return true;
         }
+        if (args[0].equalsIgnoreCase("boss")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
+            if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+            if (args.length < 3 || !args[1].equalsIgnoreCase("spawn")) {
+                sender.sendMessage("§cUso: /llsmp boss spawn <boss> [nivel]");
+                return true;
+            }
+            String id = BossWeapons.normalizeBossId(args[2]);
+            int level = 50;
+            if (args.length >= 4) try { level = Integer.parseInt(args[3]); } catch (Exception ignored) {}
+            var e = BossFactory.spawn(plugin, p.getLocation().add(2,0,2), id, level);
+            if (e == null) { sender.sendMessage("§cBoss inválido."); return true; }
+            sender.sendMessage("§6[LLSMP] §aBoss spawnado (core): §f" + id + " §7(nível " + level + ")");
+            return true;
+        }
         if (args[0].equalsIgnoreCase("arena")) {
             if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
             if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
@@ -95,7 +110,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cUso: /llsmp arena theme <boss>");
             return true;
         }
-        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|hush|npc|arena");
+        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|boss|hush|npc|arena");
         return true;
     }
 
@@ -200,7 +215,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc", "arena")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
+            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc", "arena", "boss")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
@@ -209,6 +224,10 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             for (String s : List.of("king_slime","bruxa_71","piglin_ancestral","mestre_invocadores","gravaton","general_espectral","craken_luz")) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             for (String s : List.of("hush","comingsoon")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("boss")) {
+            for (String s : List.of("spawn")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("boss") && args[1].equalsIgnoreCase("spawn")) {
+            for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("arena")) {
             for (String s : List.of("theme")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("arena") && args[1].equalsIgnoreCase("theme")) {
