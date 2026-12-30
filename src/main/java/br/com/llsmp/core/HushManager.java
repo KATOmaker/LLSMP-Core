@@ -85,7 +85,7 @@ final class HushManager implements Listener {
         for (UUID id : new ArrayList<>(players)) {
             Player p = Bukkit.getPlayer(id);
             if (p != null) {
-                p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10);
+                p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10); p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas no chão!");
                 if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) p.teleport(exit); }, 20L * 15);
             }
         }
@@ -382,6 +382,39 @@ final class HushManager implements Listener {
         Map<String,Object> m = new LinkedHashMap<>();
         m.put("world", world); m.put("x", x+0.5); m.put("y", (double)y); m.put("z", z+0.5); return m;
     }
+    void spawnTestBoss(Location loc, String name) {
+        EntityType type = switch (name.toLowerCase(Locale.ROOT)) {
+            case "king_slime", "slime" -> EntityType.SLIME;
+            case "bruxa_71", "witch" -> EntityType.WITCH;
+            case "piglin_ancestral", "piglin" -> EntityType.PIGLIN_BRUTE;
+            case "mestre_invocadores", "evoker" -> EntityType.EVOKER;
+            case "gravaton", "shulker" -> EntityType.SHULKER;
+            case "general_espectral", "vex" -> EntityType.VEX;
+            case "craken_luz", "craken", "squid" -> EntityType.GLOW_SQUID;
+            default -> EntityType.ZOMBIE;
+        };
+        int w = Math.max(1, this.wave);
+        // spawn using same logic
+        LivingEntity boss = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
+        boss.addScoreboardTag("ll.hush.mob");
+        boss.addScoreboardTag("ll.hush.boss");
+        boss.addScoreboardTag("ll.raidboss");
+        boss.setPersistent(false);
+        boss.setCustomNameVisible(true);
+        boss.setCustomName(bossNameFor(type, Math.max(10,w)));
+        double hpMul = 2.5 + (Math.max(10,w) * 0.08);
+        AttributeInstance hp = boss.getAttribute(Attribute.MAX_HEALTH);
+        if (hp != null) { double v = Math.min(900, Math.max(120, hp.getBaseValue() * hpMul)); hp.setBaseValue(v); boss.setHealth(v); }
+        AttributeInstance scale = boss.getAttribute(Attribute.SCALE);
+        if (scale != null) {
+            if (type == EntityType.SLIME || type == EntityType.MAGMA_CUBE) scale.setBaseValue(4.0);
+            else if (type == EntityType.GLOW_SQUID) scale.setBaseValue(3.5);
+            else if (type == EntityType.VEX) scale.setBaseValue(2.2);
+            else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
+        }
+        mobs.add(boss.getUniqueId());
+    }
+
     private void broadcast(String msg) {
         for (UUID id : players) { Player p = Bukkit.getPlayer(id); if (p != null) p.sendMessage(msg); }
     }

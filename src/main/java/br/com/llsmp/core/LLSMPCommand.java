@@ -101,7 +101,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
 
     private boolean handleHush(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena");
+            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena|testboss <boss>");
             return true;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
@@ -141,6 +141,13 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
                 hush.buildArena(p.getLocation());
                 sender.sendMessage("§6[Hush] §aArena/coliseu básico construído e config salvo (center/spawn/exit/doors).");
+            }
+            case "testboss" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
+                if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+                if (args.length < 3) { sender.sendMessage("§cUso: /llsmp hush testboss <king_slime|bruxa_71|piglin_ancestral|mestre_invocadores|gravaton|general_espectral|craken_luz>"); return true; }
+                hush.spawnTestBoss(p.getLocation().add(2,0,2), args[2]);
+                sender.sendMessage("§6[Hush] §aBoss de teste spawnado: " + args[2]);
             }
             default -> sender.sendMessage("§cUso: /llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors");
         }
@@ -197,7 +204,9 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
-            for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+            for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena","testboss")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("hush") && args[1].equalsIgnoreCase("testboss")) {
+            for (String s : List.of("king_slime","bruxa_71","piglin_ancestral","mestre_invocadores","gravaton","general_espectral","craken_luz")) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             for (String s : List.of("hush","comingsoon")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("arena")) {

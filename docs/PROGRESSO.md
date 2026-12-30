@@ -64,3 +64,5 @@ Arquivos alterados no datapack:
 - v0.6.0: habilidades fase 2/3 dos 7 bosses do Hush (King Slime, Bruxa do 71, Piglin Ancestral, Mestre dos Invocadores, Gravaton, General Espectral, Craken da Luz) integradas ao BossDirector.
 
 - v0.7.0: hooks de música por boss/fase (som vanilla fallback + som custom llsmp.music.<boss> para RP), hooks de textura/fase (tags ll.phaseN/ll.boss.*), comando /llsmp arena theme <boss> para tematização básica de arena.
+
+- v0.7.1: cancelamento de explosão de entidades raidboss/minion (mitiga 'remover habilidade de explodir'), comando /llsmp hush testboss, aviso de 15s para pegar recompensas no Hush.

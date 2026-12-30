@@ -13,6 +13,8 @@ import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
@@ -32,6 +34,24 @@ final class BossDirector implements Listener {
         new BukkitRunnable() {
             @Override public void run() { tick(); }
         }.runTaskTimer(plugin, 40L, 20L);
+    }
+
+    @EventHandler
+    public void onPrime(ExplosionPrimeEvent e) {
+        Entity ent = e.getEntity();
+        if (ent.getScoreboardTags().contains("ll.raidboss") || ent.getScoreboardTags().contains("ll.bossminion")) {
+            e.setCancelled(true);
+        }
+        // also suppress explosions near raidbosses
+    }
+
+    @EventHandler
+    public void onExplode(EntityExplodeEvent e) {
+        Entity ent = e.getEntity();
+        if (ent.getScoreboardTags().contains("ll.raidboss") || ent.getScoreboardTags().contains("ll.bossminion")) {
+            e.blockList().clear();
+            e.setCancelled(true);
+        }
     }
 
     @EventHandler
