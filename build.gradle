@@ -18,6 +18,7 @@ repositories {
 dependencies {
     compileOnly files('C:/Users/Kayky/AppData/Local/Temp/opencode/llm-patch/libs/paper-api-26.4.1.build.94-beta.jar')
     compileOnly fileTree('C:/Users/Kayky/AppData/Local/Temp/opencode/llm-patch/libs') { include '*.jar' }
+    compileOnly fileTree('C:/Users/Kayky/AppData/Local/app.mcserver.desktop/instances/copy-de-teste-1a2c47af65d/libraries/com/google/guava') { include '**/*.jar' }
 }
 
 tasks.withType(JavaCompile).configureEach {
