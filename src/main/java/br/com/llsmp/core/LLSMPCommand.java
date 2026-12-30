@@ -9,6 +9,7 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
+import org.bukkit.inventory.ItemStack;
 import java.util.*;
 
 final class LLSMPCommand implements CommandExecutor, TabCompleter {
@@ -94,6 +95,18 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 return true;
             }
             sender.sendMessage("§cUso: /llsmp npc hush|comingsoon|setup");
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("kit")) {
+            if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+            if (args.length < 2) { sender.sendMessage("§cUso: /llsmp kit <jogador> [nivel 1-5]"); return true; }
+            Player target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) { sender.sendMessage("§cJogador offline: " + args[1]); return true; }
+            int tier = 5;
+            if (args.length >= 3) try { tier = Integer.parseInt(args[2]); } catch (Exception ignored) {}
+            if (tier < 1) tier = 1; if (tier > 5) tier = 5;
+            giveKit(target, tier);
+            sender.sendMessage("§6[LLSMP] §aKit maestria nível " + tier + " entregue para " + target.getName() + ".");
             return true;
         }
         if (args[0].equalsIgnoreCase("boss")) {
@@ -241,7 +254,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc", "arena", "boss")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
+            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc", "arena", "boss", "kit")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
@@ -258,9 +271,59 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             for (String s : List.of("theme","prepare")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("arena") && (args[1].equalsIgnoreCase("theme") || args[1].equalsIgnoreCase("prepare"))) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("kit")) {
+            for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase().startsWith(args[1].toLowerCase())) out.add(p.getName());
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("kit")) {
+            for (String s2 : List.of("1","2","3","4","5")) if (s2.startsWith(args[2])) out.add(s2);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("giveweapon")) {
             for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase().startsWith(args[2].toLowerCase())) out.add(p.getName());
         }
         return out;
+    }
+
+    private void giveKit(Player p, int tier) {
+        int level = tier * 10;
+        // set ll.lv50 scoreboard level if exists
+        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "scoreboard players set " + p.getName() + " ll.lv50 " + level);
+        p.getInventory().clear();
+        Material swordMat = tier <= 2 ? Material.IRON_SWORD : (tier == 3 ? Material.DIAMOND_SWORD : (tier == 4 ? Material.DIAMOND_SWORD : Material.NETHERITE_SWORD));
+        Material axeMat = tier <= 2 ? Material.IRON_AXE : (tier == 3 ? Material.DIAMOND_AXE : (tier == 4 ? Material.DIAMOND_AXE : Material.NETHERITE_AXE));
+        Material pickMat = tier <= 2 ? Material.IRON_PICKAXE : (tier == 3 ? Material.DIAMOND_PICKAXE : (tier == 4 ? Material.DIAMOND_PICKAXE : Material.NETHERITE_PICKAXE));
+        Material shovelMat = tier <= 2 ? Material.IRON_SHOVEL : (tier == 3 ? Material.DIAMOND_SHOVEL : (tier == 4 ? Material.DIAMOND_SHOVEL : Material.NETHERITE_SHOVEL));
+        Material helmMat = tier <= 2 ? Material.IRON_HELMET : (tier == 3 ? Material.DIAMOND_HELMET : (tier == 4 ? Material.DIAMOND_HELMET : Material.NETHERITE_HELMET));
+        Material chestMat = tier <= 2 ? Material.IRON_CHESTPLATE : (tier == 3 ? Material.DIAMOND_CHESTPLATE : (tier == 4 ? Material.DIAMOND_CHESTPLATE : Material.NETHERITE_CHESTPLATE));
+        Material legMat = tier <= 2 ? Material.IRON_LEGGINGS : (tier == 3 ? Material.DIAMOND_LEGGINGS : (tier == 4 ? Material.DIAMOND_LEGGINGS : Material.NETHERITE_LEGGINGS));
+        Material bootMat = tier <= 2 ? Material.IRON_BOOTS : (tier == 3 ? Material.DIAMOND_BOOTS : (tier == 4 ? Material.DIAMOND_BOOTS : Material.NETHERITE_BOOTS));
+        ItemStack sword = new ItemStack(swordMat);
+        ItemStack axe = new ItemStack(axeMat);
+        ItemStack pick = new ItemStack(pickMat);
+        ItemStack shovel = new ItemStack(shovelMat);
+        ItemStack bow = new ItemStack(Material.BOW);
+        ItemStack shield = new ItemStack(Material.SHIELD);
+        ItemStack rod = new ItemStack(Material.FISHING_ROD);
+        int sharp = tier==1?1:(tier==2?2:(tier==3?3:(tier==4?4:5)));
+        int eff = tier<=2?2:(tier==3?3:(tier==4?4:5));
+        int prot = tier==1?1:(tier==2?2:(tier==3?3:(tier==4?4:4)));
+        sword.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SHARPNESS, sharp);
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.SHARPNESS, Math.max(1, sharp-1));
+        axe.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.EFFICIENCY, eff);
+        pick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.EFFICIENCY, eff);
+        pick.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING, Math.min(3,tier));
+        shovel.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.EFFICIENCY, eff);
+        bow.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.POWER, Math.max(1,tier));
+        if (tier >= 4) bow.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.PUNCH, 1);
+        rod.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.LUCK_OF_THE_SEA, Math.min(3,tier));
+        p.getInventory().addItem(sword, axe, pick, shovel, bow, rod, shield);
+        ItemStack helm = new ItemStack(helmMat); ItemStack chest = new ItemStack(chestMat); ItemStack leg = new ItemStack(legMat); ItemStack boot = new ItemStack(bootMat);
+        for (ItemStack arm : new ItemStack[]{helm,chest,leg,boot}) { arm.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.PROTECTION, prot); arm.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.UNBREAKING, Math.min(3,tier)); }
+        if (tier >= 4) boot.addUnsafeEnchantment(org.bukkit.enchantments.Enchantment.FEATHER_FALLING, 4);
+        p.getInventory().setHelmet(helm); p.getInventory().setChestplate(chest); p.getInventory().setLeggings(leg); p.getInventory().setBoots(boot);
+        p.getInventory().addItem(new ItemStack(Material.COOKED_BEEF, 32 + (tier*16)));
+        p.getInventory().addItem(new ItemStack(Material.GOLDEN_APPLE, Math.max(2, tier*2)));
+        p.getInventory().addItem(new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, Math.max(1, tier-1)));
+        p.getInventory().addItem(new ItemStack(Material.ENDER_PEARL, 8 + tier*4));
+        p.getInventory().addItem(new ItemStack(Material.TOTEM_OF_UNDYING, tier>=3?1:0 + (tier>=5?1:0)));
+        p.getInventory().addItem(new ItemStack(Material.EXPERIENCE_BOTTLE, 16 * tier));
+        p.sendMessage("§6[LLSMP] §fKit maestria nível §e" + tier + " §f(nível " + level + ") recebido.");
     }
 }
