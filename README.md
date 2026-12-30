@@ -1,4 +1,4 @@
-﻿# LLSMP-Core
+# LLSMP-Core
 
 Plugin core do LLSMP (Paper 1.21+/26.x, Java 25) para substituir/migrar gradualmente o `LagLegalMastery.jar` (sem código-fonte), mantendo compatibilidade com o servidor.
 
@@ -17,12 +17,12 @@ Plugin core do LLSMP (Paper 1.21+/26.x, Java 25) para substituir/migrar gradualm
   - `archmage` -> Cetro de Guerra do Arquimago (MACE)
   - `abyss` -> Arpão do Abismo (TRIDENT)
 - **Drop de arma única** ao matar boss da arena: chance configurável (`boss.unique-weapon-chance`, padrão 12%).
-- **Pesca especial (MVP)**
+- **Pesca especial (melhorada)**
   - Upgrade no pescador (NPC com tag `ll.npc_fisher`): clicar com vara na mão principal.
   - Offhand com `NETHERITE_INGOT`: adiciona upgrade **Pesca na Lava**.
   - Offhand com `END_STONE` (vara já com upgrade de lava): adiciona upgrade **Pesca no Void (The End)**.
-  - Pesca na lava: simula fisgada e dá loot do Nether.
-  - Pesca no void do End: simula fisgada quando o jogador está no The End sobre o void e dá loot do End.
+  - Pesca na lava: watcher periódico (partículas de lava), simula fisgada e dá loot do Nether.
+  - Pesca no void do End: watcher periódico (partículas de portal) quando no The End sobre o void; simula fisgada e dá loot do End.
 - **Comandos admin**
   - `/llsmp status`
   - `/llsmp reload`

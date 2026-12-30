@@ -1,4 +1,4 @@
-﻿# Progresso LLSMP
+# Progresso LLSMP
 
 ## 2026-12-30
 
