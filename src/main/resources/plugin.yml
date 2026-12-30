@@ -1,5 +1,5 @@
 name: LLSMP-Core
-version: 0.9.0
+version: 0.9.1
 main: br.com.llsmp.core.LLSMPCore
 api-version: '1.21'
 description: LLSMP Core - progression, bosses, fishing, hush mode
@@ -9,4 +9,5 @@ commands:
     description: LLSMP Core admin command
     permission: minecraft.command.give
     usage: /llsmp
+
 

@@ -78,3 +78,5 @@ Arquivos alterados no datapack:
 - v0.9.0: /llsmp kit <jogador> [1-5] portado para o core; tentativa de remoção total do legado revertida (LagLegalMastery falha ao habilitar sem comandos esperados). Core agora cobre boss menu/spawn/prepare/kit/hush/recompensas/pesca; LagLegalMastery mantido para sistemas legados restantes.
 - Schematics: baixado 'compact-roman-colosseum-minecraft-schematic.schem' (Schemcraft/BuildSchem, CC BY-NC) para plugins/WorldEdit/schematics/hush-colosseum.schem (pronto para //schem load hush-colosseum / //paste).
 - Skybox: skybox real é recurso de textura/RP (deixado por último conforme pedido); aplicado atmosfera/tema por comando.
+
+- v0.9.1: cooldowns reduzidos (eventos mais frequentes), Lorde das Cinzas invulnerável durante subordinado, zombies do evento Golias mais rápidos e focando villagers, Arquimago renomeia/força invocações agressivas, Abismo renomeia e evento de perder de vista teleporta warden para longe/limpa alvo.

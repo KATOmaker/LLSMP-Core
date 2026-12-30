@@ -205,11 +205,11 @@ final class BossDirector implements Listener {
                 entity.getEquipment().setItemInMainHandDropChance(0f);
             }
             // phase 3: can repeat villager event
-            if (phase >= 3 && cdA == 0) { startGoliasVillagerEvent(); cdA = 45 * 20; }
+            if (phase >= 3 && cdA == 0) { startGoliasVillagerEvent(); cdA = 25 * 20; }
             // summon extra zombies in phase 3
             if (phase >= 3 && cdB == 0) {
                 for (int i=0;i<3;i++) spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16.0);
-                cdB = 20 * 20;
+                cdB = 10 * 20;
             }
         }
 
@@ -267,7 +267,13 @@ final class BossDirector implements Listener {
                         return;
                     }
                     // spawn zombies around
-                    if (t % 4 == 0) spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20.0);
+                    if (t % 2 == 0) {
+                        LivingEntity z = spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20.0);
+                        z.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20*30, 2, false, false));
+                        LivingEntity targetV = null; double bd=Double.MAX_VALUE;
+                        for (Villager vv : villagers) { if (vv!=null && !vv.isDead() && vv.isValid()) { double d=vv.getLocation().distanceSquared(z.getLocation()); if(d<bd){bd=d; targetV=vv;} } }
+                        if (targetV instanceof org.bukkit.entity.Mob mb && z instanceof org.bukkit.entity.Mob mz) mz.setTarget(mb);
+                    }
                 }
             }.runTaskTimer(plugin, 40L, 40L);
         }
@@ -299,7 +305,7 @@ final class BossDirector implements Listener {
         void tickSkeleton() {
             if (phase >= 2 && cdA == 0) {
                 // "momento enlouquecer": spin and shoot arrows around
-                cdA = 12 * 20;
+                cdA = 7 * 20;
                 new BukkitRunnable() {
                     int t=0;
                     @Override public void run() {
@@ -344,7 +350,7 @@ final class BossDirector implements Listener {
 
         void tickSpider() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 8 * 20;
+                cdA = 5 * 20;
                 // web trap targets
                 for (Player p : nearbyPlayers(entity.getLocation(), 25)) {
                     Block b = p.getLocation().getBlock();
@@ -356,7 +362,7 @@ final class BossDirector implements Listener {
             }
             if (phase >= 3 && cdB == 0) {
                 spiderAirPoison();
-                cdB = 30 * 20;
+                cdB = 8 * 20;
             }
         }
 
@@ -394,7 +400,7 @@ final class BossDirector implements Listener {
         void tickDevourer() {
             if (phase < 2) return;
             if (cdA == 0 && !charging) {
-                cdA = phase >= 3 ? 10 * 20 : 15 * 20;
+                cdA = phase >= 3 ? 6 * 20 : 9 * 20;
                 startDevourerCharges();
             }
         }
@@ -460,7 +466,8 @@ final class BossDirector implements Listener {
                 broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fVocê não é digno do meu poder.");
                 // freeze boss and spawn subordinate
                 entity.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*60*5, 10, false, false));
-                entity.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20*60*5, 0, false, false));
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20*60*5, 10, false, false));
+                entity.setInvulnerable(true);
                 LivingEntity sub = (LivingEntity) entity.getWorld().spawnEntity(entity.getLocation().clone().add(2,0,2), EntityType.WITHER_SKELETON);
                 sub.setCustomName("§6Subordinado do Lorde das Cinzas");
                 sub.setCustomNameVisible(true);
@@ -508,6 +515,7 @@ final class BossDirector implements Listener {
                                 }
                                 entity.removePotionEffect(PotionEffectType.SLOWNESS);
                                 entity.removePotionEffect(PotionEffectType.RESISTANCE);
+                                entity.setInvulnerable(false);
                                 cancel();
                                 return;
                             }
@@ -519,11 +527,11 @@ final class BossDirector implements Listener {
             }
 
             if (phase >= 2 && cdA == 0) {
-                cdA = 6 * 20;
+                cdA = 4 * 20;
                 ashLordLavaSpread();
             }
             if (phase >= 2 && cdB == 0) {
-                cdB = 8 * 20;
+                cdB = 5 * 20;
                 // shoot wither skulls
                 for (Player p : nearbyPlayers(entity.getLocation(), 30)) {
                     Vector dir = p.getEyeLocation().toVector().subtract(entity.getEyeLocation().toVector()).normalize().multiply(phase >= 3 ? 1.4 : 0.7);
@@ -576,11 +584,12 @@ final class BossDirector implements Listener {
 
         void tickArchmage() {
             // rename display
-            if (entity.getCustomName() != null && entity.getCustomName().contains("Arquimago")) {
-                entity.setCustomName(entity.getCustomName().replace("Arquimago", "Disciplo do I8"));
+            if (entity.getCustomName() == null || entity.getCustomName().toLowerCase(Locale.ROOT).contains("arquimago")) {
+                String base = entity.getCustomName() == null ? "Disciplo do I8" : entity.getCustomName().replace("Arquimago", "Disciplo do I8").replace("Arquimago", "Disciplo do I8");
+                entity.setCustomName(base);
             }
             if (cdA == 0) {
-                cdA = 8 * 20;
+                cdA = 5 * 20;
                 // teleport
                 Location base = entity.getLocation();
                 Location tp = base.clone().add(rng.nextInt(16)-8, 0, rng.nextInt(16)-8);
@@ -589,11 +598,11 @@ final class BossDirector implements Listener {
                 entity.getWorld().spawnParticle(Particle.PORTAL, tp, 40, 0.5,1,0.5, 0.1);
             }
             if (cdB == 0) {
-                cdB = phase == 1 ? 18*20 : 14*20;
+                cdB = phase == 1 ? 8*20 : 7*20;
                 // summon mobs
-                spawnMinion(EntityType.VEX, entity.getLocation(), 16);
-                spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16);
-                spawnMinion(EntityType.SKELETON, entity.getLocation(), 16);
+                LivingEntity v = spawnMinion(EntityType.VEX, entity.getLocation(), 16); targetNearestPlayer(v);
+                LivingEntity z = spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16); targetNearestPlayer(z);
+                LivingEntity sk = spawnMinion(EntityType.SKELETON, entity.getLocation(), 16); targetNearestPlayer(sk);
                 if (phase >= 2) {
                     // pentagram: particles in circle + animals
                     Location c = entity.getLocation();
@@ -601,17 +610,18 @@ final class BossDirector implements Listener {
                         double a = Math.toRadians(i*10);
                         c.getWorld().spawnParticle(Particle.WITCH, c.clone().add(Math.cos(a)*4,0.1,Math.sin(a)*4), 2,0,0,0,0);
                     }
-                    spawnStrongAnimal(EntityType.SNIFFER);
-                    spawnStrongAnimal(EntityType.POLAR_BEAR);
-                    spawnStrongAnimal(EntityType.PANDA);
-                    spawnStrongAnimal(EntityType.FROG);
-                    spawnStrongAnimal(EntityType.FOX);
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.SNIFFER));
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.POLAR_BEAR));
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.PANDA));
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.FROG));
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.FOX));
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.WOLF));
                     broadcast(entity.getWorld(), "§5[Disciplo do I8] §fO pentagrama responde ao meu chamado!");
                 }
             }
             if (phase >= 3 && cdC == 0 && crystals.isEmpty()) {
                 startArchmageShieldCycle();
-                cdC = 35 * 20;
+                cdC = 18 * 20;
             }
             if (phase >= 3) {
                 // if crystals all broken, drop shield
@@ -682,9 +692,11 @@ final class BossDirector implements Listener {
         }
 
         void tickAbyss() {
+            if (phase == 1 && cdB == 0) { cdB = 10*20; for (Player p : nearbyPlayers(entity.getLocation(), 25)) { p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 60, 0, false, false)); p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 0.8f, 1f); p.sendMessage("§3[The Abyss] §7Você sente o chão tremer..."); } }
             // rename
-            if (entity.getCustomName() != null && entity.getCustomName().toLowerCase(Locale.ROOT).contains("abismo")) {
-                entity.setCustomName(entity.getCustomName().replace("O Abismo","The Abyss").replace("Abismo","The Abyss"));
+            if (entity.getCustomName() == null || entity.getCustomName().toLowerCase(Locale.ROOT).contains("abismo")) {
+                String base = entity.getCustomName() == null ? "The Abyss" : entity.getCustomName().replace("O Abismo","The Abyss").replace("Abismo","The Abyss");
+                entity.setCustomName(base);
             }
             // trembling fear effect (visual)
             if (age % 40 == 0) {
@@ -695,7 +707,7 @@ final class BossDirector implements Listener {
             }
             // nerf warden melee feel by giving players brief resistance periodically? no, better keep boss strong but fair.
             if (phase >= 2 && cdA == 0 && !abyssDark) {
-                abyssDark = true; abyssDarkTicks = 20 * 20; cdA = 45 * 20;
+                abyssDark = true; abyssDarkTicks = 20 * 20; cdA = 10 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 40)) {
                     p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20*20, 0, false, false));
                     p.sendTitle("§3AGACHE-SE", "§fO Warden perdeu vocês de vista...", 10, 60, 10);
@@ -719,6 +731,7 @@ final class BossDirector implements Listener {
             }
             if (abyssDark) {
                 abyssDarkTicks--;
+                if (entity instanceof org.bukkit.entity.Mob mobA) { if (mobA.getTarget() instanceof Player tp && tp.isSneaking()) mobA.setTarget(null); }
                 // punish standing players (controlled damage)
                 for (Player p : nearbyPlayers(entity.getLocation(), 35)) {
                     if (!p.isSneaking() && rng.nextDouble() < 0.08) {
@@ -741,11 +754,11 @@ final class BossDirector implements Listener {
                 }
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 12 * 20;
+                cdB = 7 * 20;
                 abyssSonicBursts();
             }
             if (phase >= 3 && cdC == 0) {
-                cdC = 16 * 20;
+                cdC = 9 * 20;
                 abyssGroundBursts();
             }
         }
@@ -815,7 +828,7 @@ final class BossDirector implements Listener {
 
         void tickKingSlime() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 12 * 20;
+                cdA = 7 * 20;
                 for (int i=0;i<3;i++) spawnMinion(EntityType.SLIME, entity.getLocation(), 16.0);
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1, false, false));
             }
@@ -832,7 +845,7 @@ final class BossDirector implements Listener {
 
         void tickBruxa71() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 9 * 20;
+                cdA = 5 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
                     ThrownPotion pot = (ThrownPotion) entity.getWorld().spawnEntity(entity.getEyeLocation(), EntityType.SPLASH_POTION);
                     ItemStack item = new ItemStack(Material.SPLASH_POTION);
@@ -847,7 +860,7 @@ final class BossDirector implements Listener {
                 }
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 18 * 20;
+                cdB = 10 * 20;
                 spawnMinion(EntityType.CAVE_SPIDER, entity.getLocation(), 12);
                 spawnMinion(EntityType.SILVERFISH, entity.getLocation(), 8);
                 entity.getWorld().spawnParticle(Particle.WITCH, entity.getLocation().add(0,1,0), 80, 2,1,2, 0.1);
@@ -856,11 +869,11 @@ final class BossDirector implements Listener {
 
         void tickPiglinAncestral() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 20 * 20;
+                cdA = 10 * 20;
                 for (int i=0;i<3;i++) spawnMinion(EntityType.PIGLIN_BRUTE, entity.getLocation(), 30);
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 12 * 20;
+                cdB = 7 * 20;
                 entity.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20*6, 1, false, false));
                 entity.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20*6, 1, false, false));
                 for (Player p : nearbyPlayers(entity.getLocation(), 6)) { p.damage(6.0, entity); p.setVelocity(p.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.1).setY(0.4)); }
@@ -869,13 +882,13 @@ final class BossDirector implements Listener {
 
         void tickMestreInvocadores() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 15 * 20;
+                cdA = 8 * 20;
                 spawnMinion(EntityType.VEX, entity.getLocation(), 10);
                 spawnMinion(EntityType.VEX, entity.getLocation(), 10);
                 spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20);
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 20 * 20;
+                cdB = 10 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
                     p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 60, 0, false, false));
                     p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1, false, false));
@@ -886,7 +899,7 @@ final class BossDirector implements Listener {
 
         void tickGravaton() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 10 * 20;
+                cdA = 6 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 18)) {
                     Vector pull = entity.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(0.9).setY(0.2);
                     p.setVelocity(pull);
@@ -894,7 +907,7 @@ final class BossDirector implements Listener {
                 }
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 14 * 20;
+                cdB = 8 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 14)) {
                     p.setVelocity(new Vector(0, 1.1, 0));
                     p.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 40, 1, false, false));
@@ -905,12 +918,12 @@ final class BossDirector implements Listener {
 
         void tickGeneralEspectral() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 16 * 20;
+                cdA = 9 * 20;
                 for (int i=0;i<3;i++) spawnMinion(EntityType.VEX, entity.getLocation(), 10);
                 entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 60, 0, false, false));
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 12 * 20;
+                cdB = 7 * 20;
                 Location c = entity.getLocation();
                 for (Player p : nearbyPlayers(c, 18)) {
                     p.teleport(c.clone().add(rng.nextInt(6)-3, 0, rng.nextInt(6)-3));
@@ -923,7 +936,7 @@ final class BossDirector implements Listener {
 
         void tickCrakenLuz() {
             if (phase >= 2 && cdA == 0) {
-                cdA = 10 * 20;
+                cdA = 6 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
                     entity.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0,1,0), 30, 0.5,1,0.5, 0.02);
                     p.damage(4.0, entity);
@@ -931,7 +944,7 @@ final class BossDirector implements Listener {
                 }
             }
             if (phase >= 3 && cdB == 0) {
-                cdB = 14 * 20;
+                cdB = 8 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 25)) {
                     p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0, false, false));
                     p.setVelocity(p.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.2).setY(0.5));
@@ -1035,6 +1048,11 @@ final class BossDirector implements Listener {
             e.addPotionEffect(new PotionEffect(PotionEffectType.WEAKNESS, ticks, 2, false, false));
             e.setVelocity(new Vector(0,0,0));
         }
+        void targetNearestPlayer(LivingEntity mob) {
+            if (!(mob instanceof org.bukkit.entity.Mob m)) return;
+            Player p = nearestPlayer(mob.getLocation(), 30);
+            if (p != null) m.setTarget(p);
+        }
         LivingEntity spawnMinion(EntityType type, Location loc, double hp) {
             LivingEntity m = (LivingEntity) loc.getWorld().spawnEntity(loc.clone().add(rng.nextInt(6)-3,0,rng.nextInt(6)-3), type);
             m.addScoreboardTag("ll.bossminion");
@@ -1042,7 +1060,7 @@ final class BossDirector implements Listener {
             AttributeInstance mh = m.getAttribute(Attribute.MAX_HEALTH); if (mh!=null) { mh.setBaseValue(Math.max(mh.getBaseValue(), hp)); m.setHealth(Math.min(mh.getBaseValue(), hp)); }
             return m;
         }
-        void spawnStrongAnimal(EntityType type) {
+        LivingEntity spawnStrongAnimal(EntityType type) {
             LivingEntity m = (LivingEntity) entity.getWorld().spawnEntity(entity.getLocation().clone().add(rng.nextInt(6)-3,0,rng.nextInt(6)-3), type);
             m.setCustomName("§5Invocação do Disciplo");
             m.addScoreboardTag("ll.bossminion");
@@ -1050,6 +1068,7 @@ final class BossDirector implements Listener {
             AttributeInstance hp = m.getAttribute(Attribute.MAX_HEALTH); if (hp!=null){ hp.setBaseValue(60); m.setHealth(60); }
             AttributeInstance sc = m.getAttribute(Attribute.SCALE); if (sc!=null) sc.setBaseValue(1.8);
             AttributeInstance dmg = m.getAttribute(Attribute.ATTACK_DAMAGE); if (dmg!=null) dmg.setBaseValue(Math.max(6, dmg.getBaseValue()));
+            return m;
         }
         ItemStack ench(ItemStack it) { it.addUnsafeEnchantment(Enchantment.PROTECTION, 2); return it; }
         ItemStack enchProt(ItemStack it) { it.addUnsafeEnchantment(Enchantment.PROTECTION, 1); return it; }
