@@ -127,6 +127,13 @@ final class BossDirector implements Listener {
                 case "ash_lord" -> tickAshLord();
                 case "archmage" -> tickArchmage();
                 case "abyss" -> tickAbyss();
+                case "king_slime" -> tickKingSlime();
+                case "bruxa_71" -> tickBruxa71();
+                case "piglin_ancestral" -> tickPiglinAncestral();
+                case "mestre_invocadores" -> tickMestreInvocadores();
+                case "gravaton" -> tickGravaton();
+                case "general_espectral" -> tickGeneralEspectral();
+                case "craken_luz" -> tickCrakenLuz();
             }
         }
 
@@ -152,6 +159,13 @@ final class BossDirector implements Listener {
             if (id.equals("abyss")) {
                 broadcast(entity.getWorld(), "§3[The Abyss] §fA escuridão se aproxima...");
             }
+            if (id.equals("king_slime")) { if (phase==2) broadcast(entity.getWorld(),"§a[King Slime] §fO rei se divide!"); if (phase==3) broadcast(entity.getWorld(),"§a[King Slime] §fChuva de gosma!"); }
+            if (id.equals("bruxa_71")) { if (phase==2) broadcast(entity.getWorld(),"§5[Bruxa do 71] §fPoções proibidas!"); if (phase==3) broadcast(entity.getWorld(),"§5[Bruxa do 71] §fO caldeirão vai transbordar!"); }
+            if (id.equals("piglin_ancestral")) { if (phase==2) broadcast(entity.getWorld(),"§6[Piglin Ancestral] §fHorda dourada, ataquem!"); if (phase==3) broadcast(entity.getWorld(),"§6[Piglin Ancestral] §fFúria ancestral!"); }
+            if (id.equals("mestre_invocadores")) { if (phase==2) broadcast(entity.getWorld(),"§d[Mestre dos Invocadores] §fSirvam-me!"); if (phase==3) broadcast(entity.getWorld(),"§d[Mestre dos Invocadores] §fO véu se abre!"); }
+            if (id.equals("gravaton")) { if (phase==2) broadcast(entity.getWorld(),"§d[Gravaton] §fGravidade distorcida!"); if (phase==3) broadcast(entity.getWorld(),"§d[Gravaton] §fTudo será esmagado!"); }
+            if (id.equals("general_espectral")) { if (phase==2) broadcast(entity.getWorld(),"§f[General Espectral] §fFantasmas, avancem!"); if (phase==3) broadcast(entity.getWorld(),"§f[General Espectral] §fNinguém escapa do véu!"); }
+            if (id.equals("craken_luz")) { if (phase==2) broadcast(entity.getWorld(),"§b[CRAKEN DA LUZ] §fMaré luminosa!"); if (phase==3) broadcast(entity.getWorld(),"§b[CRAKEN DA LUZ] §fTempestade de luz!"); }
         }
 
         void tickGolias() {
@@ -769,6 +783,134 @@ final class BossDirector implements Listener {
             }
         }
 
+        void tickKingSlime() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 12 * 20;
+                for (int i=0;i<3;i++) spawnMinion(EntityType.SLIME, entity.getLocation(), 16.0);
+                for (Player p : nearbyPlayers(entity.getLocation(), 20)) p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1, false, false));
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 10 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 25)) {
+                    Location t = p.getLocation();
+                    t.getWorld().spawnParticle(Particle.ITEM_SLIME, t.add(0,1,0), 40, 1,1,1, 0.1);
+                    p.damage(4.0, entity);
+                    p.setVelocity(p.getVelocity().setY(0.8));
+                }
+            }
+        }
+
+        void tickBruxa71() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 9 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
+                    ThrownPotion pot = (ThrownPotion) entity.getWorld().spawnEntity(entity.getEyeLocation(), EntityType.SPLASH_POTION);
+                    ItemStack item = new ItemStack(Material.SPLASH_POTION);
+                    ItemMeta meta = item.getItemMeta();
+                    if (meta instanceof org.bukkit.inventory.meta.PotionMeta pm) {
+                        pm.addCustomEffect(new PotionEffect(PotionEffectType.POISON, 20*5, 1), true);
+                        pm.addCustomEffect(new PotionEffect(PotionEffectType.WEAKNESS, 20*6, 0), true);
+                        item.setItemMeta(pm);
+                    }
+                    pot.setItem(item);
+                    pot.setVelocity(p.getEyeLocation().toVector().subtract(entity.getEyeLocation().toVector()).normalize().multiply(0.8));
+                }
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 18 * 20;
+                spawnMinion(EntityType.CAVE_SPIDER, entity.getLocation(), 12);
+                spawnMinion(EntityType.SILVERFISH, entity.getLocation(), 8);
+                entity.getWorld().spawnParticle(Particle.WITCH, entity.getLocation().add(0,1,0), 80, 2,1,2, 0.1);
+            }
+        }
+
+        void tickPiglinAncestral() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 20 * 20;
+                for (int i=0;i<3;i++) spawnMinion(EntityType.PIGLIN_BRUTE, entity.getLocation(), 30);
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 12 * 20;
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.STRENGTH, 20*6, 1, false, false));
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 20*6, 1, false, false));
+                for (Player p : nearbyPlayers(entity.getLocation(), 6)) { p.damage(6.0, entity); p.setVelocity(p.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.1).setY(0.4)); }
+            }
+        }
+
+        void tickMestreInvocadores() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 15 * 20;
+                spawnMinion(EntityType.VEX, entity.getLocation(), 10);
+                spawnMinion(EntityType.VEX, entity.getLocation(), 10);
+                spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 20);
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 20 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 60, 0, false, false));
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1, false, false));
+                }
+                spawnMinion(EntityType.EVOKER, entity.getLocation(), 24);
+            }
+        }
+
+        void tickGravaton() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 10 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 18)) {
+                    Vector pull = entity.getLocation().toVector().subtract(p.getLocation().toVector()).normalize().multiply(0.9).setY(0.2);
+                    p.setVelocity(pull);
+                    p.sendMessage("§d[Gravaton] §fGravidade alterada!");
+                }
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 14 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 14)) {
+                    p.setVelocity(new Vector(0, 1.1, 0));
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.LEVITATION, 40, 1, false, false));
+                    p.damage(4.0, entity);
+                }
+            }
+        }
+
+        void tickGeneralEspectral() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 16 * 20;
+                for (int i=0;i<3;i++) spawnMinion(EntityType.VEX, entity.getLocation(), 10);
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 60, 0, false, false));
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 12 * 20;
+                Location c = entity.getLocation();
+                for (Player p : nearbyPlayers(c, 18)) {
+                    p.teleport(c.clone().add(rng.nextInt(6)-3, 0, rng.nextInt(6)-3));
+                    p.damage(5.0, entity);
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 60, 0, false, false));
+                    p.sendMessage("§f[General Espectral] §cO véu espectral te alcançou!");
+                }
+            }
+        }
+
+        void tickCrakenLuz() {
+            if (phase >= 2 && cdA == 0) {
+                cdA = 10 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
+                    entity.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0,1,0), 30, 0.5,1,0.5, 0.02);
+                    p.damage(4.0, entity);
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.GLOWING, 80, 0, false, false));
+                }
+            }
+            if (phase >= 3 && cdB == 0) {
+                cdB = 14 * 20;
+                for (Player p : nearbyPlayers(entity.getLocation(), 25)) {
+                    p.addPotionEffect(new PotionEffect(PotionEffectType.BLINDNESS, 40, 0, false, false));
+                    p.setVelocity(p.getLocation().toVector().subtract(entity.getLocation().toVector()).normalize().multiply(1.2).setY(0.5));
+                    p.damage(6.0, entity);
+                }
+                entity.getWorld().strikeLightningEffect(entity.getLocation());
+            }
+        }
+
         void cleanup() {
             clearShield();
             for (UUID id : crystals) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
@@ -822,13 +964,20 @@ final class BossDirector implements Listener {
             }
             String name = entity.getCustomName(); if (name!=null) {
                 String lower = name.replaceAll("§.","").toLowerCase(Locale.ROOT);
+                if (lower.contains("king slime")) return "king_slime";
+                if (lower.contains("bruxa do 71")) return "bruxa_71";
+                if (lower.contains("piglin ancestral")) return "piglin_ancestral";
+                if (lower.contains("mestre dos invocadores")) return "mestre_invocadores";
+                if (lower.contains("gravaton")) return "gravaton";
+                if (lower.contains("general espectral")) return "general_espectral";
+                if (lower.contains("craken da luz")) return "craken_luz";
                 if (lower.contains("golias")) return "golias";
-                if (lower.contains("rei esqueleto") || lower.contains("skeleton")) return "skeleton_king";
-                if (lower.contains("rainha aranha") || lower.contains("aranha")) return "spider_queen";
+                if (lower.contains("rei esqueleto") || lower.contains("skeleton king")) return "skeleton_king";
+                if (lower.contains("rainha aranha")) return "spider_queen";
                 if (lower.contains("devorador")) return "devourer";
-                if (lower.contains("lorde das cinzas") || lower.contains("cinzas")) return "ash_lord";
-                if (lower.contains("arquimago") || lower.contains("discip") || lower.contains("arqui")) return "archmage";
-                if (lower.contains("abismo") || lower.contains("abyss")) return "abyss";
+                if (lower.contains("lorde das cinzas")) return "ash_lord";
+                if (lower.contains("arquimago") || lower.contains("discip")) return "archmage";
+                if (lower.contains("abismo") || lower.contains("the abyss")) return "abyss";
             }
             return switch (entity.getType().name()) {
                 case "ZOMBIE" -> "golias";
@@ -836,7 +985,6 @@ final class BossDirector implements Listener {
                 case "SPIDER" -> "spider_queen";
                 case "RAVAGER" -> "devourer";
                 case "WITHER_SKELETON" -> "ash_lord";
-                case "EVOKER" -> "archmage";
                 case "WARDEN" -> "abyss";
                 default -> "unknown";
             };
