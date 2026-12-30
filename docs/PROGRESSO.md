@@ -84,3 +84,5 @@ Arquivos alterados no datapack:
 - v0.9.2: Golias evento villagers reduzido (2-3), zumbis retarget contínuo em villagers; eventos repetem por cooldown (rodízio); escudo Disciplo do I8 mais alto e cristais sem dano/explosão; cobweb insta-break handler; Abyss perde-de-vista teleporta/limpa alvo.
 
 - v0.9.3: frequência de habilidades aumentada ainda mais (cooldowns menores).
+
+- v0.9.4: limpeza automática da arena ao fim da luta (minions, teias, sculk, vidro roxo, lava/magma/crying obsidian do Lorde das Cinzas).

@@ -1051,6 +1051,37 @@ final class BossDirector implements Listener {
             clearShield();
             for (UUID id : crystals) { Entity e = Bukkit.getEntity(id); if (e != null) e.remove(); }
             if (subordinate != null) { Entity e = Bukkit.getEntity(subordinate); if (e != null && e.isValid() && e.getScoreboardTags().contains("ll.bossminion")) e.remove(); }
+            cleanupArena();
+        }
+
+        void cleanupArena() {
+            if (entity == null) return;
+            Location c = entity.getLocation();
+            World w = c.getWorld();
+            int r = 35;
+            // remove minions/items
+            for (Entity e : w.getNearbyEntities(c, r, 20, r)) {
+                if (e instanceof Player) continue;
+                if (e.getScoreboardTags().contains("ll.bossminion") || e.getScoreboardTags().contains("ll.golias.villager") || e.getScoreboardTags().contains("ll.abyss.relic") || e.getScoreboardTags().contains("ll.archmage.crystal")) {
+                    e.remove();
+                }
+                if (e instanceof Item it) {
+                    String name = it.getItemStack().hasItemMeta() && it.getItemStack().getItemMeta().hasDisplayName() ? it.getItemStack().getItemMeta().getDisplayName() : "";
+                    if (name.contains("Relíquia do Abismo") || it.getScoreboardTags().contains("ll.abyss.relic")) it.remove();
+                }
+            }
+            // clean common pollution blocks
+            for (int x=-r; x<=r; x++) for (int z=-r; z<=r; z++) for (int y=-4; y<=8; y++) {
+                Block b = c.clone().add(x,y,z).getBlock();
+                Material m = b.getType();
+                if (m == Material.COBWEB || m == Material.SCULK || m == Material.SCULK_VEIN || m == Material.PURPLE_STAINED_GLASS) {
+                    b.setType(Material.AIR);
+                }
+                // ash lord lava transformation cleanup
+                if (m == Material.LAVA || m == Material.MAGMA_BLOCK || m == Material.CRYING_OBSIDIAN) {
+                    b.setType(Material.STONE_BRICKS);
+                }
+            }
         }
 
         // helpers
