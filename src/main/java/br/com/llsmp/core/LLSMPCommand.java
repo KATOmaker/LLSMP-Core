@@ -54,7 +54,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         if (args[0].equalsIgnoreCase("npc")) {
             if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
             if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
-            if (args.length < 2) { sender.sendMessage("§cUso: /llsmp npc hush|comingsoon"); return true; }
+            if (args.length < 2) { sender.sendMessage("§cUso: /llsmp npc hush|comingsoon|setup"); return true; }
             String type = args[1].toLowerCase(Locale.ROOT);
             if (type.equals("hush")) {
                 org.bukkit.entity.Villager v = (org.bukkit.entity.Villager) p.getWorld().spawnEntity(p.getLocation(), org.bukkit.entity.EntityType.VILLAGER);
@@ -78,7 +78,22 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§6[LLSMP] §aNPC Em breve criado.");
                 return true;
             }
-            sender.sendMessage("§cUso: /llsmp npc hush|comingsoon");
+            if (type.equals("setup")) {
+                org.bukkit.entity.Entity base = null;
+                for (org.bukkit.entity.Entity e : p.getNearbyEntities(8, 4, 8)) {
+                    if (e instanceof org.bukkit.entity.Villager && e.getCustomName() != null && !e.getScoreboardTags().contains("ll.npc.hush") && !e.getScoreboardTags().contains("ll.npc.comingsoon")) { base = e; break; }
+                }
+                Location baseLoc = base != null ? base.getLocation() : p.getLocation();
+                Location left = baseLoc.clone().add(-2, 0, 0);
+                Location right = baseLoc.clone().add(2, 0, 0);
+                org.bukkit.entity.Villager h = (org.bukkit.entity.Villager) p.getWorld().spawnEntity(left, org.bukkit.entity.EntityType.VILLAGER);
+                h.setCustomName("§6§lHora do Hush"); h.setCustomNameVisible(true); h.setInvulnerable(true); h.setAI(false); h.setPersistent(true); h.addScoreboardTag("ll.npc.hush");
+                org.bukkit.entity.Villager c = (org.bukkit.entity.Villager) p.getWorld().spawnEntity(right, org.bukkit.entity.EntityType.VILLAGER);
+                c.setCustomName("§7§lEm breve"); c.setCustomNameVisible(true); c.setInvulnerable(true); c.setAI(false); c.setPersistent(true); c.addScoreboardTag("ll.npc.comingsoon");
+                sender.sendMessage("§6[LLSMP] §aNPCs criados ao lado do NPC base (Hush à esquerda, Em breve à direita).");
+                return true;
+            }
+            sender.sendMessage("§cUso: /llsmp npc hush|comingsoon|setup");
             return true;
         }
         if (args[0].equalsIgnoreCase("boss")) {
@@ -223,7 +238,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 3 && args[0].equalsIgnoreCase("hush") && args[1].equalsIgnoreCase("testboss")) {
             for (String s : List.of("king_slime","bruxa_71","piglin_ancestral","mestre_invocadores","gravaton","general_espectral","craken_luz")) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
-            for (String s : List.of("hush","comingsoon")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+            for (String s : List.of("hush","comingsoon","setup")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("boss")) {
             for (String s : List.of("spawn")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("boss") && args[1].equalsIgnoreCase("spawn")) {
