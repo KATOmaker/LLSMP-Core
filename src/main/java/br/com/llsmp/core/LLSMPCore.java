@@ -18,6 +18,7 @@ public final class LLSMPCore extends JavaPlugin {
         cmd.setTabCompleter(exec);
         getServer().getPluginManager().registerEvents(new BossRewardListener(this), this);
         getServer().getPluginManager().registerEvents(new SpecialFishingListener(this), this);
+        getServer().getPluginManager().registerEvents(new BossMenu(this), this);
         BossDirector director = new BossDirector(this);
         getServer().getPluginManager().registerEvents(director, this);
         director.start();

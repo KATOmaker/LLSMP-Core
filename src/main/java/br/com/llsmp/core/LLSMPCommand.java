@@ -99,8 +99,9 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         if (args[0].equalsIgnoreCase("boss")) {
             if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
             if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+            if (args.length >= 2 && args[1].equalsIgnoreCase("menu")) { new BossMenu(plugin).open(p); return true; }
             if (args.length < 3 || !args[1].equalsIgnoreCase("spawn")) {
-                sender.sendMessage("§cUso: /llsmp boss spawn <boss> [nivel]");
+                sender.sendMessage("§cUso: /llsmp boss spawn <boss> [nivel] | /llsmp boss menu");
                 return true;
             }
             String id = BossWeapons.normalizeBossId(args[2]);
@@ -250,7 +251,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             for (String s : List.of("hush","comingsoon","setup")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("boss")) {
-            for (String s : List.of("spawn")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+            for (String s : List.of("spawn","menu")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("boss") && args[1].equalsIgnoreCase("spawn")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("arena")) {
