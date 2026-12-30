@@ -1,3 +1,4 @@
 boss:
   vanilla-xp-per-health: 0.4
   vanilla-xp-reward: 250
+  unique-weapon-chance: 0.12

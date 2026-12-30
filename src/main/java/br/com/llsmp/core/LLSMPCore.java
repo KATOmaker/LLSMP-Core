@@ -6,7 +6,10 @@ public final class LLSMPCore extends JavaPlugin {
     @Override
     public void onEnable() {
         saveDefaultConfig();
-        getCommand("llsmp").setExecutor(new LLSMPCommand(this));
+        var cmd = getCommand("llsmp");
+        var exec = new LLSMPCommand(this);
+        cmd.setExecutor(exec);
+        cmd.setTabCompleter(exec);
         getServer().getPluginManager().registerEvents(new BossRewardListener(this), this);
         getServer().getPluginManager().registerEvents(new SpecialFishingListener(this), this);
         getLogger().info("LLSMP-Core enabled.");
