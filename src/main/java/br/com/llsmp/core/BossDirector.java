@@ -127,6 +127,10 @@ final class BossDirector implements Listener {
             this.uuid = uuid; this.entity = entity; this.id = detectBossId(entity);
             normalizeName(entity, id);
             entity.addScoreboardTag("ll.phase1"); entity.addScoreboardTag("ll.boss." + id);
+            for (Player p : nearbyPlayers(entity.getLocation(), 60)) {
+                p.sendTitle("§c" + bossDisplayName(id), "§eA luta começou!", 10, 50, 10);
+                playBossMusic(p, id, 1);
+            }
             // abyss nerf
             if (id.equals("abyss")) {
                 AttributeInstance dmg = entity.getAttribute(Attribute.ATTACK_DAMAGE);

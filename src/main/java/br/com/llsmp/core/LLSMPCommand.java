@@ -122,7 +122,17 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 sender.sendMessage("§6[LLSMP] §aTema aplicado para " + id + ". Blocos alterados: " + changed);
                 return true;
             }
-            sender.sendMessage("§cUso: /llsmp arena theme <boss>");
+            if (args[1].equalsIgnoreCase("prepare")) {
+                if (args.length < 3) { sender.sendMessage("§cUso: /llsmp arena prepare <boss> [nivel]"); return true; }
+                String id = BossWeapons.normalizeBossId(args[2]);
+                int level = args.length >= 4 ? Integer.parseInt(args[3]) : 50;
+                themeArena(p.getLocation(), id);
+                var e = BossFactory.spawn(plugin, p.getLocation().add(2,0,2), id, level);
+                if (e == null) { sender.sendMessage("§cBoss inválido."); return true; }
+                sender.sendMessage("§6[LLSMP] §aArena temática preparada e boss spawnado: " + id);
+                return true;
+            }
+            sender.sendMessage("§cUso: /llsmp arena theme <boss> | /llsmp arena prepare <boss> [nivel]");
             return true;
         }
         sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|boss|hush|npc|arena");
@@ -244,8 +254,8 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 3 && args[0].equalsIgnoreCase("boss") && args[1].equalsIgnoreCase("spawn")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("arena")) {
-            for (String s : List.of("theme")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
-        } else if (args.length == 3 && args[0].equalsIgnoreCase("arena") && args[1].equalsIgnoreCase("theme")) {
+            for (String s : List.of("theme","prepare")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("arena") && (args[1].equalsIgnoreCase("theme") || args[1].equalsIgnoreCase("prepare"))) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("giveweapon")) {
             for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase().startsWith(args[2].toLowerCase())) out.add(p.getName());

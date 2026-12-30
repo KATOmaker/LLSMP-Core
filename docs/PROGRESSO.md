@@ -70,3 +70,5 @@ Arquivos alterados no datapack:
 - v0.8.0: BossFactory + /llsmp boss spawn <id> [nivel] (spawn core-side com tags ll.raidboss/ll.boss.<id>, stats escaláveis) para migração gradual do LagLegalMastery.
 
 - v0.8.1: /llsmp npc setup (coloca NPC Hora do Hush e Em breve ao lado do NPC base de bosses).
+
+- v0.8.2: música/título no início da luta (boss detectado), /llsmp arena prepare <boss> [nivel] (tema + spawn core).
