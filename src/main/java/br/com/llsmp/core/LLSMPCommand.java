@@ -16,7 +16,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | hush ...");
+            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | hush ... | npc ...");
             return true;
         }
         if (args[0].equalsIgnoreCase("reload")) {
@@ -49,13 +49,43 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         if (args[0].equalsIgnoreCase("hush")) {
             return handleHush(sender, args);
         }
-        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|hush");
+        if (args[0].equalsIgnoreCase("npc")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
+            if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+            if (args.length < 2) { sender.sendMessage("§cUso: /llsmp npc hush|comingsoon"); return true; }
+            String type = args[1].toLowerCase(Locale.ROOT);
+            if (type.equals("hush")) {
+                org.bukkit.entity.Villager v = (org.bukkit.entity.Villager) p.getWorld().spawnEntity(p.getLocation(), org.bukkit.entity.EntityType.VILLAGER);
+                v.setCustomName("§6§lHora do Hush");
+                v.setCustomNameVisible(true);
+                v.setInvulnerable(true);
+                v.setAI(false);
+                v.setPersistent(true);
+                v.addScoreboardTag("ll.npc.hush");
+                sender.sendMessage("§6[LLSMP] §aNPC Hora do Hush criado.");
+                return true;
+            }
+            if (type.equals("comingsoon")) {
+                org.bukkit.entity.Villager v = (org.bukkit.entity.Villager) p.getWorld().spawnEntity(p.getLocation(), org.bukkit.entity.EntityType.VILLAGER);
+                v.setCustomName("§7§lEm breve");
+                v.setCustomNameVisible(true);
+                v.setInvulnerable(true);
+                v.setAI(false);
+                v.setPersistent(true);
+                v.addScoreboardTag("ll.npc.comingsoon");
+                sender.sendMessage("§6[LLSMP] §aNPC Em breve criado.");
+                return true;
+            }
+            sender.sendMessage("§cUso: /llsmp npc hush|comingsoon");
+            return true;
+        }
+        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|hush|npc");
         return true;
     }
 
     private boolean handleHush(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors");
+            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena");
             return true;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
@@ -90,6 +120,12 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 plugin.saveConfig();
                 sender.sendMessage("§6[Hush] §aPortas limpas.");
             }
+            case "buildarena" -> {
+                if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
+                if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+                hush.buildArena(p.getLocation());
+                sender.sendMessage("§6[Hush] §aArena/coliseu básico construído e config salvo (center/spawn/exit/doors).");
+            }
             default -> sender.sendMessage("§cUso: /llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors");
         }
         return true;
@@ -107,11 +143,13 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("reload", "status", "giveweapon", "hush")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
+            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
-            for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+            for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
+            for (String s : List.of("hush","comingsoon")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("giveweapon")) {
             for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase().startsWith(args[2].toLowerCase())) out.add(p.getName());
         }

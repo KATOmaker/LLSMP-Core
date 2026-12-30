@@ -4,11 +4,14 @@ import java.util.*;
 import org.bukkit.*;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
@@ -329,6 +332,56 @@ final class HushManager implements Listener {
         return out;
     }
 
+    void buildArena(Location center) {
+        World w = center.getWorld();
+        int cx = center.getBlockX(); int cy = center.getBlockY(); int cz = center.getBlockZ();
+        int r = 18;
+        // floor and clear
+        for (int x=-r-2;x<=r+2;x++) for (int z=-r-2;z<=r+2;z++) {
+            double d = Math.sqrt(x*x+z*z);
+            for (int y=-1;y<=8;y++) {
+                Block b = w.getBlockAt(cx+x, cy+y, cz+z);
+                if (y == -1) { if (d <= r+1) b.setType(Material.SMOOTH_STONE); }
+                else if (d >= r-1 && d <= r+1 && y <= 5) {
+                    boolean gate = (Math.abs(x) < 3 && Math.abs(z) > r-3) || (Math.abs(z) < 3 && Math.abs(x) > r-3);
+                    b.setType(gate ? Material.AIR : Material.DEEPSLATE_BRICKS);
+                } else if (d < r-1 && y == 0) {
+                    b.setType(Material.AIR);
+                } else if (d < r-1 && y > 0 && y <= 5) {
+                    if (b.getType() != Material.AIR) b.setType(Material.AIR);
+                } else if (y > 5) {
+                    if (b.getType() != Material.AIR && d <= r+2) b.setType(Material.AIR);
+                }
+            }
+        }
+        // pillars and torches
+        for (int i=0;i<8;i++) {
+            double a = (Math.PI*2/8)*i;
+            int px = cx + (int)Math.round(Math.cos(a)*(r-1));
+            int pz = cz + (int)Math.round(Math.sin(a)*(r-1));
+            for (int y=0;y<=6;y++) w.getBlockAt(px, cy+y, pz).setType(Material.POLISHED_BASALT);
+            w.getBlockAt(px, cy+7, pz).setType(Material.SOUL_LANTERN);
+        }
+        // doors config
+        List<Map<?,?>> doors = new ArrayList<>();
+        doors.add(door(cx + r, cy, cz, w.getName()));
+        doors.add(door(cx - r, cy, cz, w.getName()));
+        doors.add(door(cx, cy, cz + r, w.getName()));
+        doors.add(door(cx, cy, cz - r, w.getName()));
+        plugin.getConfig().set("hush.doors", doors);
+        plugin.getConfig().set("hush.center.world", w.getName());
+        plugin.getConfig().set("hush.center.x", cx+0.5); plugin.getConfig().set("hush.center.y", cy); plugin.getConfig().set("hush.center.z", cz+0.5);
+        plugin.getConfig().set("hush.spawn.world", w.getName());
+        plugin.getConfig().set("hush.spawn.x", cx+0.5); plugin.getConfig().set("hush.spawn.y", cy); plugin.getConfig().set("hush.spawn.z", cz+0.5);
+        plugin.getConfig().set("hush.exit.world", w.getName());
+        plugin.getConfig().set("hush.exit.x", cx+0.5); plugin.getConfig().set("hush.exit.y", cy+1); plugin.getConfig().set("hush.exit.z", cz + r + 4.5);
+        plugin.saveConfig();
+    }
+
+    private Map<String,Object> door(int x,int y,int z,String world) {
+        Map<String,Object> m = new LinkedHashMap<>();
+        m.put("world", world); m.put("x", x+0.5); m.put("y", (double)y); m.put("z", z+0.5); return m;
+    }
     private void broadcast(String msg) {
         for (UUID id : players) { Player p = Bukkit.getPlayer(id); if (p != null) p.sendMessage(msg); }
     }
@@ -345,6 +398,14 @@ final class HushManager implements Listener {
 
     @EventHandler
     public void onQuit(PlayerQuitEvent e) { if (players.contains(e.getPlayer().getUniqueId())) leave(e.getPlayer()); }
+
+    @EventHandler
+    public void onNpcClick(PlayerInteractEntityEvent e) {
+        if (e.getHand() != EquipmentSlot.HAND) return;
+        if (!e.getRightClicked().getScoreboardTags().contains("ll.npc.hush")) return;
+        e.setCancelled(true);
+        join(e.getPlayer());
+    }
 
     
 }

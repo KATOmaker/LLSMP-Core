@@ -59,3 +59,4 @@ Arquivos alterados no datapack:
   - Pool de bosses inclui os 7 especiais (King Slime, Bruxa do 71, Piglin Ancestral, Mestre dos Invocadores, Gravaton, General Espectral, CRAKEN DA LUZ) + bosses vanilla/arena.
   - Recompensas finais ao término (XP vanilla + comida/itens; drops no chão se inventário cheio). Teleporte de saída 15s após fim.
   - Limitação: precisa configurar centro/spawn/exit/portas no mundo de arena; arena/coliseu e NPCs de entrada precisam ser posicionados in-game.
+- v0.5.1: /llsmp hush buildarena (coliseu básico + doors/config), /llsmp npc hush|comingsoon, NPC Hush clicável para entrar na fila.
