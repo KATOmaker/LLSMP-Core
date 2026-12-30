@@ -52,3 +52,10 @@ Arquivos alterados no datapack:
   - Arquimago/Disciplo do I8: teleporte + invocações; fase 2 pentagrama + animais reforçados; fase 3 ciclo de escudo com 3 cristais do End para quebrar.
   - The Abyss: dano base nerfado, efeito de \"medo\"/heartbeat; fase 2 escuridão + \"AGACHE-SE\" + relíquia para pegar + punição controlada para quem não agacha; fase 3 rajadas sônicas direcionais e rajadas do chão marcadas.
   - Limitação: sem código-fonte do LagLegalMastery, habilidades internas originais (ex.: explosão) não foram removidas no código original; o diretor adiciona mecânicas por cima.
+- v0.5.0 (MVP Hora do Hush):
+  - /llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors
+  - Fila 1-6 jogadores, countdown 10s entre hordas, hordas escalonadas.
+  - Escala de mobs por horda e nº de jogadores; boss a cada 10+ hordas (1 boss em 10-39, 2 em 40-49, 3 em 50+).
+  - Pool de bosses inclui os 7 especiais (King Slime, Bruxa do 71, Piglin Ancestral, Mestre dos Invocadores, Gravaton, General Espectral, CRAKEN DA LUZ) + bosses vanilla/arena.
+  - Recompensas finais ao término (XP vanilla + comida/itens; drops no chão se inventário cheio). Teleporte de saída 15s após fim.
+  - Limitação: precisa configurar centro/spawn/exit/portas no mundo de arena; arena/coliseu e NPCs de entrada precisam ser posicionados in-game.

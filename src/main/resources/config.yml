@@ -2,3 +2,21 @@ boss:
   vanilla-xp-per-health: 0.4
   vanilla-xp-reward: 250
   unique-weapon-chance: 0.12
+
+hush:
+  center:
+    world: bosses_arenas
+    x: 0.5
+    y: 100.0
+    z: 0.5
+  spawn:
+    world: bosses_arenas
+    x: 0.5
+    y: 100.0
+    z: -10.5
+  exit:
+    world: world
+    x: 0.5
+    y: 100.0
+    z: 0.5
+  doors: []
