@@ -1,0 +1,29 @@
+plugins {
+    id 'java'
+}
+
+group = 'br.com.llsmp'
+version = '0.1.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    compileOnly files('C:/Users/Kayky/AppData/Local/Temp/opencode/llm-patch/libs/paper-api-26.4.1.build.94-beta.jar')
+    compileOnly fileTree('C:/Users/Kayky/AppData/Local/Temp/opencode/llm-patch/libs') { include '*.jar' }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+jar {
+    archiveBaseName = 'LLSMP-Core'
+}
