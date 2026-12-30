@@ -62,3 +62,5 @@ Arquivos alterados no datapack:
 - v0.5.1: /llsmp hush buildarena (coliseu básico + doors/config), /llsmp npc hush|comingsoon, NPC Hush clicável para entrar na fila.
 
 - v0.6.0: habilidades fase 2/3 dos 7 bosses do Hush (King Slime, Bruxa do 71, Piglin Ancestral, Mestre dos Invocadores, Gravaton, General Espectral, Craken da Luz) integradas ao BossDirector.
+
+- v0.7.0: hooks de música por boss/fase (som vanilla fallback + som custom llsmp.music.<boss> para RP), hooks de textura/fase (tags ll.phaseN/ll.boss.*), comando /llsmp arena theme <boss> para tematização básica de arena.

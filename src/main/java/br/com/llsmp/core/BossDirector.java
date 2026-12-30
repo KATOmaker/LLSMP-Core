@@ -106,6 +106,7 @@ final class BossDirector implements Listener {
         Fight(UUID uuid, LivingEntity entity) {
             this.uuid = uuid; this.entity = entity; this.id = detectBossId(entity);
             normalizeName(entity, id);
+            entity.addScoreboardTag("ll.phase1"); entity.addScoreboardTag("ll.boss." + id);
             // abyss nerf
             if (id.equals("abyss")) {
                 AttributeInstance dmg = entity.getAttribute(Attribute.ATTACK_DAMAGE);
@@ -138,10 +139,15 @@ final class BossDirector implements Listener {
         }
 
         void onPhaseStart() {
-            String name = BossWeapons.bossName(id);
-            for (Player p : nearbyPlayers(entity.getLocation(), 50)) {
+            String name = bossDisplayName(id);
+            // texture/phase hooks
+            entity.removeScoreboardTag("ll.phase1"); entity.removeScoreboardTag("ll.phase2"); entity.removeScoreboardTag("ll.phase3");
+            entity.addScoreboardTag("ll.phase" + phase);
+            entity.addScoreboardTag("ll.boss." + id);
+            applyPhaseTextureHooks();
+            for (Player p : nearbyPlayers(entity.getLocation(), 60)) {
                 p.sendTitle("§c" + name, "§eFase " + phase, 10, 50, 10);
-                p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.6f, 1.4f);
+                playBossMusic(p, id, phase);
             }
             if (id.equals("golias")) {
                 if (phase == 2) giveGoliasArmor();
@@ -908,6 +914,72 @@ final class BossDirector implements Listener {
                     p.damage(6.0, entity);
                 }
                 entity.getWorld().strikeLightningEffect(entity.getLocation());
+            }
+        }
+
+        String bossDisplayName(String id) {
+            return switch (id) {
+                case "golias" -> "Golias";
+                case "skeleton_king" -> "Rei Esqueleto";
+                case "spider_queen" -> "Rainha Aranha";
+                case "devourer" -> "Devorador";
+                case "ash_lord" -> "Lorde das Cinzas";
+                case "archmage" -> "Disciplo do I8";
+                case "abyss" -> "The Abyss";
+                case "king_slime" -> "King Slime";
+                case "bruxa_71" -> "Bruxa do 71";
+                case "piglin_ancestral" -> "Piglin Ancestral";
+                case "mestre_invocadores" -> "Mestre dos Invocadores";
+                case "gravaton" -> "Gravaton";
+                case "general_espectral" -> "General Espectral";
+                case "craken_luz" -> "CRAKEN DA LUZ";
+                default -> BossWeapons.bossName(id);
+            };
+        }
+
+        void playBossMusic(Player p, String id, int phase) {
+            // Resource-pack hook (custom sound name). Safe if RP absent (client will just ignore missing sound in many cases; also catch).
+            try { p.playSound(p.getLocation(), "llsmp.music." + id, 0.8f, 1.0f); } catch (Throwable ignored) {}
+            // Built-in vanilla fallback (copyright-safe in-game sounds)
+            Sound sound = switch (id) {
+                case "golias" -> Sound.MUSIC_DISC_MALL;
+                case "skeleton_king" -> Sound.MUSIC_DISC_STRAD;
+                case "spider_queen" -> Sound.MUSIC_DISC_CAT;
+                case "devourer" -> Sound.MUSIC_DISC_PIGSTEP;
+                case "ash_lord" -> Sound.MUSIC_DISC_WARD;
+                case "archmage" -> Sound.MUSIC_DISC_MELLOHI;
+                case "abyss" -> Sound.MUSIC_DISC_OTHERSIDE;
+                case "king_slime" -> Sound.MUSIC_DISC_CHIRP;
+                case "bruxa_71" -> Sound.MUSIC_DISC_FAR;
+                case "piglin_ancestral" -> Sound.MUSIC_DISC_PIGSTEP;
+                case "mestre_invocadores" -> Sound.MUSIC_DISC_MELLOHI;
+                case "gravaton" -> Sound.MUSIC_DISC_5;
+                case "general_espectral" -> Sound.MUSIC_DISC_13;
+                case "craken_luz" -> Sound.MUSIC_DISC_WAIT;
+                default -> Sound.ENTITY_WITHER_SPAWN;
+            };
+            p.playSound(p.getLocation(), sound, 0.5f, 1.0f);
+            p.playSound(p.getLocation(), Sound.ENTITY_WITHER_SPAWN, 0.3f, 1.4f);
+        }
+
+        void applyPhaseTextureHooks() {
+            // Hook for resource pack / future models: phase tags + optional name color suffix
+            if (entity.getEquipment() == null) return;
+            // Give visual equipment cues by phase (can be overridden by texture pack using CMD later)
+            if (phase == 2) {
+                entity.addScoreboardTag("ll.texture.phase2");
+            } else if (phase == 3) {
+                entity.addScoreboardTag("ll.texture.phase3");
+            }
+            // Boss-specific visual cues
+            if (id.equals("king_slime") && entity instanceof Slime slime) {
+                slime.setSize(Math.min(10, 4 + phase));
+            }
+            if (id.equals("craken_luz")) {
+                entity.setGlowing(phase >= 2);
+            }
+            if (id.equals("general_espectral")) {
+                if (phase >= 3) entity.addPotionEffect(new PotionEffect(PotionEffectType.INVISIBILITY, 20*10, 0, false, false));
             }
         }
 

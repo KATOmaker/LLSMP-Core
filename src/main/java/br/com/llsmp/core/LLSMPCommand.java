@@ -7,6 +7,8 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
 import java.util.*;
 
 final class LLSMPCommand implements CommandExecutor, TabCompleter {
@@ -16,7 +18,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
     @Override
     public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (args.length == 0) {
-            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | hush ... | npc ...");
+            sender.sendMessage("§6[LLSMP] §f/llsmp reload | status | giveweapon <boss> [jogador] | hush ... | npc ... | arena theme <boss>");
             return true;
         }
         if (args[0].equalsIgnoreCase("reload")) {
@@ -79,7 +81,21 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             sender.sendMessage("§cUso: /llsmp npc hush|comingsoon");
             return true;
         }
-        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|hush|npc");
+        if (args[0].equalsIgnoreCase("arena")) {
+            if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
+            if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+            if (args.length < 2) { sender.sendMessage("§cUso: /llsmp arena theme <boss>"); return true; }
+            if (args[1].equalsIgnoreCase("theme")) {
+                if (args.length < 3) { sender.sendMessage("§cUso: /llsmp arena theme <boss>"); return true; }
+                String id = BossWeapons.normalizeBossId(args[2]);
+                int changed = themeArena(p.getLocation(), id);
+                sender.sendMessage("§6[LLSMP] §aTema aplicado para " + id + ". Blocos alterados: " + changed);
+                return true;
+            }
+            sender.sendMessage("§cUso: /llsmp arena theme <boss>");
+            return true;
+        }
+        sender.sendMessage("§6[LLSMP] §cUso: /llsmp reload|status|giveweapon|hush|npc|arena");
         return true;
     }
 
@@ -139,17 +155,55 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         plugin.saveConfig();
     }
 
+    private int themeArena(Location center, String bossId) {
+        Material floor; Material wall; Material accent;
+        switch (bossId) {
+            case "golias" -> { floor = Material.GRASS_BLOCK; wall = Material.OAK_LOG; accent = Material.MOSSY_COBBLESTONE; }
+            case "skeleton_king" -> { floor = Material.STONE_BRICKS; wall = Material.DEEPSLATE_BRICKS; accent = Material.BONE_BLOCK; }
+            case "spider_queen" -> { floor = Material.MOSS_BLOCK; wall = Material.DARK_OAK_WOOD; accent = Material.COBWEB; }
+            case "devourer" -> { floor = Material.DEEPSLATE_TILES; wall = Material.POLISHED_BLACKSTONE_BRICKS; accent = Material.RED_NETHER_BRICKS; }
+            case "ash_lord" -> { floor = Material.BLACKSTONE; wall = Material.POLISHED_BLACKSTONE_BRICKS; accent = Material.MAGMA_BLOCK; }
+            case "archmage" -> { floor = Material.DARK_OAK_PLANKS; wall = Material.SPRUCE_PLANKS; accent = Material.BOOKSHELF; }
+            case "abyss" -> { floor = Material.SCULK; wall = Material.DEEPSLATE_TILES; accent = Material.SCULK_CATALYST; }
+            default -> { floor = Material.STONE_BRICKS; wall = Material.POLISHED_ANDESITE; accent = Material.CHISELED_STONE_BRICKS; }
+        }
+        int r = 20; int changed = 0;
+        for (int x=-r; x<=r; x++) for (int z=-r; z<=r; z++) {
+            double d = Math.sqrt(x*x+z*z);
+            if (d > r) continue;
+            Block ground = center.clone().add(x,-1,z).getBlock();
+            if (ground.getType().isSolid() && ground.getType()!=Material.BEDROCK && ground.getType()!=Material.BARRIER) {
+                ground.setType((Math.abs(x)+Math.abs(z)) % 7 == 0 ? accent : floor); changed++;
+            }
+            if (d >= r-2) {
+                for (int y=0;y<5;y++) {
+                    Block b = center.clone().add(x,y,z).getBlock();
+                    if (b.getType() == Material.AIR || b.getType().isSolid()) { b.setType((y==4) ? accent : wall); changed++; }
+                }
+            }
+        }
+        // atmosphere/skybox-ish mood
+        if (bossId.equals("ash_lord")) { center.getWorld().setTime(18000); }
+        if (bossId.equals("abyss")) { center.getWorld().setTime(18000); for (org.bukkit.entity.Player pl : center.getWorld().getPlayers()) pl.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.DARKNESS, 20*10, 0, false, false)); }
+        if (bossId.equals("spider_queen")) { center.getWorld().setTime(16000); }
+        return changed;
+    }
+
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         List<String> out = new ArrayList<>();
         if (args.length == 1) {
-            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
+            for (String s : List.of("reload", "status", "giveweapon", "hush", "npc", "arena")) if (s.startsWith(args[0].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
             for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {
             for (String s : List.of("hush","comingsoon")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("arena")) {
+            for (String s : List.of("theme")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("arena") && args[1].equalsIgnoreCase("theme")) {
+            for (String s : BossWeapons.allIds()) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("giveweapon")) {
             for (Player p : Bukkit.getOnlinePlayers()) if (p.getName().toLowerCase().startsWith(args[2].toLowerCase())) out.add(p.getName());
         }
