@@ -155,7 +155,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
 
     private boolean handleHush(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setwave <horda>|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena|testboss <boss>");
+            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setwave <horda>|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena|testboss <boss> (dono da sala ou admin pode iniciar)");
             return true;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
@@ -170,9 +170,15 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
                 else sender.sendMessage("§cUso: /llsmp hush join <jogador>");
             }
             case "leave" -> { if (sender instanceof Player p) hush.leave(p); else sender.sendMessage("§cApenas jogadores."); }
-            case "start" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.start(sender); }
+            case "start" -> {
+                if (sender instanceof Player p && !hush.canStart(p)) {
+                    sender.sendMessage("§c[Hush] Só o dono da sala (" + hush.ownerName() + ") ou um admin pode iniciar a Hora do Hush.");
+                    return true;
+                }
+                hush.start(sender);
+            }
             case "stop" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.stop(true); sender.sendMessage("§6[Hush] §fPartida encerrada."); }
-            case "status" -> sender.sendMessage("§6[Hush] §fRodando: " + hush.isRunning() + " | horda: " + hush.getWave() + " | jogadores: " + hush.playerCount());
+            case "status" -> sender.sendMessage("§6[Hush] §fRodando: " + hush.isRunning() + " | horda: " + hush.getWave() + " | jogadores: " + hush.playerCount() + " | dono: " + hush.ownerName());
             case "setwave", "skipwave" -> {
                 if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
                 if (args.length < 3) { sender.sendMessage("§cUso: /llsmp hush setwave <horda>"); return true; }
@@ -271,7 +277,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         } else if (args.length == 2 && args[0].equalsIgnoreCase("giveweapon")) {
             for (String s : BossWeapons.allIds()) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("hush")) {
-            for (String s : List.of("join","leave","start","stop","status","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena","testboss")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
+            for (String s : List.of("join","leave","start","stop","status","setwave","skipwave","setcenter","setspawn","setexit","adddoor","cleardoors","buildarena","testboss")) if (s.startsWith(args[1].toLowerCase())) out.add(s);
         } else if (args.length == 3 && args[0].equalsIgnoreCase("hush") && args[1].equalsIgnoreCase("testboss")) {
             for (String s : List.of("king_slime","bruxa_71","piglin_ancestral","mestre_invocadores","gravaton","general_espectral","craken_luz")) if (s.startsWith(args[2].toLowerCase())) out.add(s);
         } else if (args.length == 2 && args[0].equalsIgnoreCase("npc")) {

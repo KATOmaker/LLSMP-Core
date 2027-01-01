@@ -156,6 +156,12 @@ final class BossDirector implements Listener {
                 AttributeInstance dmg = entity.getAttribute(Attribute.ATTACK_DAMAGE);
                 if (dmg != null) dmg.setBaseValue(Math.min(dmg.getBaseValue(), 14.0));
             }
+            // CRAKEN DA LUZ voa
+            if (id.equals("craken_luz")) {
+                entity.setGravity(false);
+                entity.addScoreboardTag("ll.hush.flying");
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
+            }
         }
 
         void tick() {
@@ -969,6 +975,34 @@ final class BossDirector implements Listener {
         }
 
         void tickCrakenLuz() {
+            // Voo: o Craken flutua e circula os jogadores acima do chão (sem gravidade)
+            entity.setGravity(false);
+            Location loc = entity.getLocation();
+            Player flightTarget = nearestPlayer(loc, 48);
+            if (flightTarget != null) {
+                double angle = age * 0.07;
+                double radius = Math.max(5.5, 8.0 - playersNear(loc, 48) * 0.25);
+                Location desired = flightTarget.getLocation().clone().add(
+                        Math.cos(angle) * radius, 4.5 + Math.sin(age * 0.12) * 0.6, Math.sin(angle) * radius);
+                // não voa para fora do chão/piso da arena
+                double minY = flightTarget.getLocation().getY() + 2.5;
+                if (desired.getY() < minY) desired.setY(minY);
+                Vector dir = desired.toVector().subtract(loc.toVector());
+                double dist = dir.length();
+                if (dist > 0.15) {
+                    dir.multiply(1.0 / dist);
+                    entity.setVelocity(dir.multiply(Math.min(0.55, 0.16 + dist * 0.05)));
+                } else {
+                    entity.setVelocity(new Vector(0, 0.02, 0));
+                }
+            } else {
+                // Sem alvo: paira e sobe suavemente se estiver baixo
+                entity.setVelocity(new Vector(Math.cos(age * 0.05) * 0.12,
+                        age % 40 < 20 ? 0.03 : 0.0, Math.sin(age * 0.05) * 0.12));
+            }
+            if (age % 4 == 0) {
+                entity.getWorld().spawnParticle(Particle.END_ROD, entity.getLocation().add(0, 0.4, 0), 6, 0.4, 0.3, 0.4, 0.01);
+            }
             if (phase >= 2 && cdA == 0) {
                 cdA = 4 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) {
@@ -1097,6 +1131,7 @@ final class BossDirector implements Listener {
             for (Entity e : loc.getWorld().getNearbyEntities(loc, r, r, r)) if (e instanceof Player p && !p.isDead() && p.getGameMode()!=GameMode.SPECTATOR) out.add(p);
             return out;
         }
+        int playersNear(Location loc, double r) { return nearbyPlayers(loc, r).size(); }
         Player nearestPlayer(Location loc, double r) {
             Player best=null; double bestD=Double.MAX_VALUE;
             for (Player p : nearbyPlayers(loc,r)) { double d=p.getLocation().distanceSquared(loc); if(d<bestD){bestD=d; best=p;} }

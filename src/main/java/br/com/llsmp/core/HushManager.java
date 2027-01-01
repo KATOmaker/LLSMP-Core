@@ -33,6 +33,7 @@ final class HushManager implements Listener {
     private boolean running = false;
     private boolean between = false;
     private boolean deathEndScheduled = false;
+    private UUID owner = null;
     private int wave = 0;
     private BukkitTask task;
     private BukkitTask guardTask;
@@ -44,24 +45,59 @@ final class HushManager implements Listener {
     boolean isRunning() { return running; }
     int getWave() { return wave; }
     int playerCount() { return players.size(); }
+    UUID getOwner() { return owner; }
+    boolean isOwner(Player p) { return p != null && owner != null && owner.equals(p.getUniqueId()); }
+    boolean inRoom(Player p) { return p != null && players.contains(p.getUniqueId()); }
+    boolean canStart(Player p) { return p != null && (isOwner(p) || p.hasPermission("minecraft.command.give")); }
+    String ownerName() {
+        if (owner == null) return "ninguém";
+        Player p = Bukkit.getPlayer(owner);
+        return p != null ? p.getName() : "offline";
+    }
+    List<String> roomNames() {
+        List<String> out = new ArrayList<>();
+        for (UUID id : players) { Player p = Bukkit.getPlayer(id); if (p != null) out.add(p.getName()); }
+        return out;
+    }
 
     void join(Player p) {
         if (running) { p.sendMessage("§c[Hush] Já está em andamento. Aguarde a próxima rodada."); return; }
         if (players.size() >= 6) { p.sendMessage("§c[Hush] Sala cheia (máx 6)."); return; }
-        if (!players.add(p.getUniqueId())) { p.sendMessage("§e[Hush] Você já está na fila."); return; }
-        p.sendMessage("§6[Hush] §fVocê entrou na fila. (" + players.size() + "/6)");
-        broadcast("§e" + p.getName() + " §fentrou na Hora do Hush (" + players.size() + "/6).");
+        if (!players.add(p.getUniqueId())) { p.sendMessage("§e[Hush] Você já está na sala."); return; }
+        if (owner == null || Bukkit.getPlayer(owner) == null) owner = p.getUniqueId();
+        if (isOwner(p)) {
+            p.sendMessage("§6[Hush] §fVocê criou a sala da Hora do Hush e é o dono! (" + players.size() + "/6)");
+            broadcast("§e" + p.getName() + " §fcriou a sala da Hora do Hush (" + players.size() + "/6).");
+        } else {
+            p.sendMessage("§6[Hush] §fVocê entrou na sala de " + ownerName() + ". (" + players.size() + "/6)");
+            broadcast("§e" + p.getName() + " §fentrou na sala (" + players.size() + "/6).");
+        }
     }
 
     void leave(Player p) {
-        if (players.remove(p.getUniqueId())) {
-            p.sendMessage("§6[Hush] §fVocê saiu da fila/partida.");
-            if (running) {
-                // Quem sai no meio da partida volta para a saída, não fica preso no coliseu
-                Location exit = getExit();
-                if (exit != null) teleportSafe(p, exit);
-                checkEnd();
-            }
+        if (!players.remove(p.getUniqueId())) {
+            p.sendMessage("§e[Hush] Você não está na sala.");
+            return;
+        }
+        p.sendMessage("§6[Hush] §fVocê saiu da sala/partida.");
+        if (!running && isOwner(p)) {
+            // O dono desfaz a sala (mesma regra do Juiz da Treta)
+            broadcast("§c[Hush] §f" + p.getName() + " (dono) desfez a sala.");
+            players.clear();
+            owner = null;
+            return;
+        }
+        if (isOwner(p) && running) {
+            owner = players.stream().filter(id -> Bukkit.getPlayer(id) != null).findFirst().orElse(null);
+            broadcast("§e[Hush] §f" + p.getName() + " saiu da partida.");
+        }
+        if (running) {
+            // Quem sai no meio da partida volta para a saída, não fica preso no coliseu
+            Location exit = getExit();
+            if (exit != null) teleportSafe(p, exit);
+            checkEnd();
+        } else if (players.isEmpty()) {
+            owner = null;
         }
     }
 
@@ -72,7 +108,13 @@ final class HushManager implements Listener {
 
     void start(CommandSender sender) {
         if (running) { sender.sendMessage("§c[Hush] Já está rodando."); return; }
-        if (players.isEmpty()) { sender.sendMessage("§c[Hush] Ninguém na fila. Use /llsmp hush join."); return; }
+        if (sender instanceof Player starter) {
+            if (!canStart(starter)) {
+                starter.sendMessage("§c[Hush] Só o dono da sala (" + ownerName() + ") ou um admin pode iniciar a Hora do Hush.");
+                return;
+            }
+        }
+        if (players.isEmpty()) { sender.sendMessage("§c[Hush] Ninguém na sala. Use /llsmp hush join."); return; }
         Location center = getCenter();
         if (center == null) { sender.sendMessage("§c[Hush] Centro não definido. Use /llsmp hush setcenter."); return; }
         Location spawn = resolveSpawn();
@@ -123,6 +165,7 @@ final class HushManager implements Listener {
             }, 20L * 15);
         }
         players.clear();
+        owner = null;
     }
 
     private void startGuardTask() {
@@ -204,18 +247,38 @@ final class HushManager implements Listener {
     }
 
     private void spawnWave() {
-        broadcast("§6[Hush] §fHorda §e" + wave + " §fcomeçou!");
         int playerFactor = Math.max(1, alivePlayers().size());
-        int mobCount = mobCountFor(wave, playerFactor);
         int bossCount = bossCountFor(wave);
+        boolean bossWave = bossCount > 0;
 
-        for (int i=0;i<mobCount;i++) {
-            Location loc = randomDoor();
-            if (loc != null) spawnHushMob(loc, wave, false);
+        if (bossWave) {
+            broadcast("§6[Hush] §cHorda de BOSS §e" + wave + "§f! Enfrente apenas " + (bossCount > 1 ? "os bosses" : "o boss") + ", sem horda de apoio!");
+        } else {
+            broadcast("§6[Hush] §fHorda §e" + wave + " §fcomeçou!");
+            int mobCount = mobCountFor(wave, playerFactor);
+            for (int i=0;i<mobCount;i++) {
+                Location loc = randomDoor();
+                if (loc != null) spawnHushMob(loc, wave, 0);
+            }
+            // Inimigo(s) especial(is): ondas 1-4 têm um especial sem elite; após o 1º boss (onda 5), elites
+            if (wave < 6) {
+                Location loc = randomDoor();
+                if (loc != null) spawnHushMob(loc, wave, 1);
+                broadcast("§e[Hush] §fUm inimigo especial entrou na arena!");
+            } else {
+                int elites = eliteCountFor(wave);
+                for (int i=0;i<elites;i++) {
+                    Location loc = randomDoor();
+                    if (loc != null) spawnHushMob(loc, wave, 2);
+                }
+                if (elites > 0) broadcast("§c[Hush] §f" + elites + " elite" + (elites > 1 ? "s entraram" : " entrou") + " na arena!");
+            }
         }
-        for (int i=0;i<bossCount;i++) {
-            Location loc = randomDoor();
-            if (loc != null) spawnHushBoss(loc, wave);
+        if (bossWave) {
+            for (int i=0;i<bossCount;i++) {
+                Location loc = randomDoor();
+                if (loc != null) spawnHushBoss(loc, wave);
+            }
         }
 
         // periodic check
@@ -236,26 +299,66 @@ final class HushManager implements Listener {
         return Math.min(base, 120);
     }
 
+    /** Bosses aparecem a cada 5 hordas (5, 10, 15, ...). */
     private int bossCountFor(int wave) {
-        if (wave < 10 || wave % 10 != 0) return 0;
+        if (wave < 5 || wave % 5 != 0) return 0;
         if (wave < 30) return 1;
-        if (wave < 40) return 1;
         if (wave < 50) return 2;
         return 3;
     }
 
-    private void spawnHushMob(Location loc, int wave, boolean elite) {
+    /** Quantidade de elites em ondas sem boss (só depois do primeiro boss, onda 5). */
+    private int eliteCountFor(int wave) {
+        if (wave < 6) return 0;
+        int extra = Math.max(0, (wave - 6) / 10);
+        int byPlayers = Math.max(0, alivePlayers().size() - 1) / 2;
+        return Math.min(6, 1 + extra + byPlayers);
+    }
+
+    /**
+     * special: 0 = mob normal, 1 = inimigo especial (ondas iniciais, sem elite), 2 = elite.
+     */
+    private void spawnHushMob(Location loc, int wave, int special) {
         EntityType type = pickMobType(wave);
         LivingEntity mob = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
         mob.addScoreboardTag("ll.hush.mob");
         mob.setPersistent(false);
-        double hpMul = 1.0 + (wave * 0.04) + (alivePlayers().size()-1)*0.08;
-        double dmgMul = 1.0 + (wave * 0.02) + (alivePlayers().size()-1)*0.05;
+        int playerCount = Math.max(1, alivePlayers().size());
+        double hpMul = 1.0 + (wave * 0.04) + (playerCount-1)*0.08;
+        double dmgMul = 1.0 + (wave * 0.02) + (playerCount-1)*0.05;
+        boolean elite = special == 2;
+        if (special == 1) {
+            hpMul *= 1.35;
+            dmgMul *= 1.15;
+            mob.addScoreboardTag("ll.hush.special");
+            mob.setCustomName("§eInimigo Especial");
+            mob.setCustomNameVisible(true);
+        } else if (elite) {
+            hpMul *= 1.9 + (wave * 0.012);
+            dmgMul *= 1.4 + (wave * 0.006);
+            mob.addScoreboardTag("ll.hush.special");
+            mob.addScoreboardTag("ll.hush.elite");
+            int tier = Math.max(1, 1 + (wave / 10));
+            mob.setCustomName("§c§lElite " + tier);
+            mob.setCustomNameVisible(true);
+            mob.setGlowing(true);
+        }
         AttributeInstance hp = mob.getAttribute(Attribute.MAX_HEALTH);
-        if (hp != null) { hp.setBaseValue(Math.min(200, hp.getBaseValue() * hpMul)); mob.setHealth(hp.getBaseValue()); }
+        if (hp != null) {
+            double cap = elite ? 260 : (special == 1 ? 180 : 200);
+            hp.setBaseValue(Math.min(cap, Math.max(1.0, hp.getBaseValue() * hpMul)));
+            mob.setHealth(hp.getBaseValue());
+        }
         AttributeInstance dmg = mob.getAttribute(Attribute.ATTACK_DAMAGE);
-        if (dmg != null) dmg.setBaseValue(Math.min(20, Math.max(2.0, dmg.getBaseValue() * dmgMul)));
-        if (wave >= 30) mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 20*9999, 0, false, false));
+        if (dmg != null) dmg.setBaseValue(Math.min(elite ? 26 : 20, Math.max(2.0, dmg.getBaseValue() * dmgMul)));
+        if (elite) {
+            AttributeInstance scale = mob.getAttribute(Attribute.SCALE);
+            if (scale != null) scale.setBaseValue(Math.max(scale.getBaseValue(), 1.15 + Math.min(0.5, wave * 0.005)));
+            mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.RESISTANCE, 20*9999, 0, false, false));
+            if (wave >= 15) mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 20*9999, wave >= 35 ? 1 : 0, false, false));
+        } else if (wave >= 30) {
+            mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 20*9999, 0, false, false));
+        }
         mobs.add(mob.getUniqueId());
     }
 
@@ -284,6 +387,10 @@ final class HushManager implements Listener {
             else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
         }
         if (type == EntityType.GLOW_SQUID) {
+            // CRAKEN DA LUZ voa: sem gravidade e flutuando acima do chão
+            boss.setGravity(false);
+            boss.addScoreboardTag("ll.hush.flying");
+            boss.teleport(loc.clone().add(0, 4, 0));
             boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
         mobs.add(boss.getUniqueId());
@@ -564,6 +671,9 @@ final class HushManager implements Listener {
             else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
         }
         if (type == EntityType.GLOW_SQUID) {
+            boss.setGravity(false);
+            boss.addScoreboardTag("ll.hush.flying");
+            boss.teleport(loc.clone().add(0, 4, 0));
             boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
         mobs.add(boss.getUniqueId());
@@ -661,8 +771,19 @@ final class HushManager implements Listener {
     public void onQuit(PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
         pendingExit.remove(id);
+        boolean wasOwner = owner != null && owner.equals(id);
         if (players.remove(id)) {
+            if (!running && wasOwner) {
+                broadcast("§c[Hush] §f" + e.getPlayer().getName() + " (dono) saiu e desfez a sala.");
+                players.clear();
+                owner = null;
+                return;
+            }
             broadcast("§e[Hush] §f" + e.getPlayer().getName() + " saiu da partida.");
+            if (wasOwner) {
+                owner = players.stream().filter(pid -> Bukkit.getPlayer(pid) != null).findFirst().orElse(null);
+            }
+            if (!running && players.isEmpty()) owner = null;
             if (running) checkEnd();
         }
     }
@@ -691,11 +812,34 @@ final class HushManager implements Listener {
 
     void openMenu(Player p) {
         org.bukkit.inventory.Inventory inv = Bukkit.createInventory(null, 27, "§8Hora do Hush");
-        inv.setItem(11, menuItem(Material.LIME_WOOL, "§aEntrar na fila", "§7Entra na fila da Hora do Hush", "§7Máximo: 6 jogadores"));
-        inv.setItem(13, menuItem(Material.CLOCK, "§eStatus", "§7Rodando: " + (running ? "sim" : "não"), "§7Horda: " + wave, "§7Jogadores: " + players.size() + "/6"));
-        inv.setItem(15, menuItem(Material.RED_WOOL, "§cSair da fila", "§7Sai da fila/partida"));
-        if (p.hasPermission("minecraft.command.give")) {
-            inv.setItem(26, menuItem(Material.NETHER_STAR, "§6Iniciar (Admin)", "§7Inicia a Hora do Hush"));
+        boolean in = inRoom(p);
+        if (!in) {
+            if (owner == null || Bukkit.getPlayer(owner) == null) {
+                inv.setItem(11, menuItem(Material.LIME_WOOL, "§aCriar sala da Hush",
+                        "§7Cria a sala e você vira o dono.",
+                        "§7Seus amigos entram e você inicia a onda.",
+                        "§7Máximo: 6 jogadores"));
+            } else {
+                inv.setItem(11, menuItem(Material.EMERALD, "§aEntrar na sala de " + ownerName(),
+                        "§7Entra na sala da Hora do Hush.",
+                        "§7Jogadores: " + players.size() + "/6"));
+            }
+        } else {
+            inv.setItem(11, menuItem(Material.LIME_DYE, isOwner(p) ? "§aVocê é o dono da sala" : "§aVocê está na sala",
+                    "§7Aguarde o dono (" + ownerName() + ") iniciar a onda."));
+        }
+        List<String> statusLore = new ArrayList<>();
+        statusLore.add("§7Rodando: " + (running ? "sim" : "não"));
+        statusLore.add("§7Horda: " + wave);
+        statusLore.add("§7Dono da sala: " + ownerName());
+        statusLore.add("§7Jogadores (" + players.size() + "/6): " + String.join(", ", roomNames()));
+        inv.setItem(13, menuItem(Material.CLOCK, "§eSala da Hora do Hush", statusLore.toArray(new String[0])));
+        inv.setItem(15, menuItem(Material.RED_WOOL, in ? "§cSair da sala" : "§7Sair",
+                in && isOwner(p) && !running ? "§7Você é o dono: sair desfaz a sala" : "§7Sai da sala/partida"));
+        if (canStart(p) && !running && !players.isEmpty()) {
+            inv.setItem(26, menuItem(Material.NETHER_STAR, "§6Iniciar Hora do Hush",
+                    "§7Inicia a onda da sala.",
+                    isOwner(p) ? "§7Você é o dono da sala." : "§7(Admin)"));
         }
         p.openInventory(inv);
     }
@@ -717,10 +861,10 @@ final class HushManager implements Listener {
         ItemStack it = e.getCurrentItem();
         if (it == null || !it.hasItemMeta() || !it.getItemMeta().hasDisplayName()) return;
         String name = it.getItemMeta().getDisplayName();
-        if (name.contains("Entrar na fila")) { join(p); p.closeInventory(); openMenu(p); }
-        else if (name.contains("Sair da fila")) { leave(p); p.closeInventory(); }
-        else if (name.contains("Iniciar")) { if (p.hasPermission("minecraft.command.give")) { start(p); p.closeInventory(); } }
-        else if (name.contains("Status")) { openMenu(p); }
+        if (name.contains("Criar sala") || name.contains("Entrar na sala")) { join(p); p.closeInventory(); openMenu(p); }
+        else if (name.contains("Sair da sala") || name == "§7Sair") { leave(p); p.closeInventory(); if (inRoom(p) || owner != null) openMenu(p); }
+        else if (name.contains("Iniciar")) { if (canStart(p)) { start(p); p.closeInventory(); } else p.sendMessage("§c[Hush] Só o dono da sala pode iniciar."); }
+        else if (name.contains("Sala da Hora do Hush")) { openMenu(p); }
     }
 
     
