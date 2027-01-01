@@ -161,7 +161,14 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
         String sub = args[1].toLowerCase(Locale.ROOT);
         var hush = plugin.getHushManager();
         switch (sub) {
-            case "join" -> { if (sender instanceof Player p) hush.join(p); else sender.sendMessage("§cApenas jogadores."); }
+            case "join" -> {
+                if (args.length >= 3) {
+                    Player tp = Bukkit.getPlayerExact(args[2]);
+                    if (tp == null) { sender.sendMessage("§cJogador offline: " + args[2]); return true; }
+                    hush.join(tp);
+                } else if (sender instanceof Player p) { hush.join(p); }
+                else sender.sendMessage("§cUso: /llsmp hush join <jogador>");
+            }
             case "leave" -> { if (sender instanceof Player p) hush.leave(p); else sender.sendMessage("§cApenas jogadores."); }
             case "start" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.start(sender); }
             case "stop" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.stop(true); sender.sendMessage("§6[Hush] §fPartida encerrada."); }

@@ -86,3 +86,5 @@ Arquivos alterados no datapack:
 - v0.9.3: frequência de habilidades aumentada ainda mais (cooldowns menores).
 
 - v0.9.4: limpeza automática da arena ao fim da luta (minions, teias, sculk, vidro roxo, lava/magma/crying obsidian do Lorde das Cinzas).
+
+- v0.9.6: painel GUI da Hora do Hush ao clicar no NPC 'Juiz da Treta' (e também no NPC ll.npc.hush).

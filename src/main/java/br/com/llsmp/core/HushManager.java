@@ -435,9 +435,47 @@ final class HushManager implements Listener {
     @EventHandler
     public void onNpcClick(PlayerInteractEntityEvent e) {
         if (e.getHand() != EquipmentSlot.HAND) return;
-        if (!e.getRightClicked().getScoreboardTags().contains("ll.npc.hush")) return;
+        String name = e.getRightClicked().getCustomName();
+        String plain = name == null ? "" : name.replaceAll("§.", "").toLowerCase(Locale.ROOT);
+        boolean hushNpc = e.getRightClicked().getScoreboardTags().contains("ll.npc.hush");
+        boolean juiz = plain.contains("juiz da treta");
+        if (!hushNpc && !juiz) return;
         e.setCancelled(true);
-        join(e.getPlayer());
+        openMenu(e.getPlayer());
+    }
+
+    void openMenu(Player p) {
+        org.bukkit.inventory.Inventory inv = Bukkit.createInventory(null, 27, "§8Hora do Hush");
+        inv.setItem(11, menuItem(Material.LIME_WOOL, "§aEntrar na fila", "§7Entra na fila da Hora do Hush", "§7Máximo: 6 jogadores"));
+        inv.setItem(13, menuItem(Material.CLOCK, "§eStatus", "§7Rodando: " + (running ? "sim" : "não"), "§7Horda: " + wave, "§7Jogadores: " + players.size() + "/6"));
+        inv.setItem(15, menuItem(Material.RED_WOOL, "§cSair da fila", "§7Sai da fila/partida"));
+        if (p.hasPermission("minecraft.command.give")) {
+            inv.setItem(26, menuItem(Material.NETHER_STAR, "§6Iniciar (Admin)", "§7Inicia a Hora do Hush"));
+        }
+        p.openInventory(inv);
+    }
+
+    private ItemStack menuItem(Material mat, String name, String... lore) {
+        ItemStack it = new ItemStack(mat);
+        var meta = it.getItemMeta();
+        meta.setDisplayName(name);
+        meta.setLore(java.util.Arrays.asList(lore));
+        it.setItemMeta(meta);
+        return it;
+    }
+
+    @EventHandler
+    public void onMenuClick(org.bukkit.event.inventory.InventoryClickEvent e) {
+        if (!(e.getWhoClicked() instanceof Player p)) return;
+        if (!e.getView().getTitle().equals("§8Hora do Hush")) return;
+        e.setCancelled(true);
+        ItemStack it = e.getCurrentItem();
+        if (it == null || !it.hasItemMeta() || !it.getItemMeta().hasDisplayName()) return;
+        String name = it.getItemMeta().getDisplayName();
+        if (name.contains("Entrar na fila")) { join(p); p.closeInventory(); openMenu(p); }
+        else if (name.contains("Sair da fila")) { leave(p); p.closeInventory(); }
+        else if (name.contains("Iniciar")) { if (p.hasPermission("minecraft.command.give")) { start(p); p.closeInventory(); } }
+        else if (name.contains("Status")) { openMenu(p); }
     }
 
     

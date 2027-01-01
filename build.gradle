@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'br.com.llsmp'
-version = '0.9.4'
+version = '0.9.6'
 
 java {
     toolchain {
@@ -28,6 +28,9 @@ tasks.withType(JavaCompile).configureEach {
 jar {
     archiveBaseName = 'LLSMP-Core'
 }
+
+
+
 
 
 
