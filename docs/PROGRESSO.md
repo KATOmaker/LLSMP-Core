@@ -90,3 +90,5 @@ Arquivos alterados no datapack:
 - v0.9.6: painel GUI da Hora do Hush ao clicar no NPC 'Juiz da Treta' (e também no NPC ll.npc.hush).
 
 - v0.9.7: NPC Juiz da Treta mantém painel antigo (clique normal) e abre painel Hush com Shift+clique direito.
+
+- v0.9.8: Hora do Hush corrigida — centro/spawn/portas configurados no Coliseu 1 existente do world `bosses_arenas` (x=500.5, y=101, z=0.5, piso y=100) em vez do void em 0.5/100/0.5; saída configurada para o hub (0.5, 117, 0.5); teleporte seguro (encontra chão sólido), resgate de jogadores que caem no void, inventário/níveis mantidos ao morrer no Hush, respawn na arena, proteção contra explosões/quebra de blocos no coliseu, limpeza de mobs remanescentes, bosses a cada 10 hordas, CRAKEN DA GLOW com respiração aquática; `buildarena` não define mais saída fora do piso; datapack `laglegal-mobs`: removido BOM UTF-8 de `xp/kill/{wither,ender_dragon,warden}.mcfunction` que causava falha de carregamento.

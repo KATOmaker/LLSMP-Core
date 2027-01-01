@@ -8,9 +8,15 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
-import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitRunnable;
@@ -26,6 +32,7 @@ final class HushManager implements Listener {
     private boolean between = false;
     private int wave = 0;
     private BukkitTask task;
+    private BukkitTask guardTask;
     private final Map<UUID, Integer> killScore = new HashMap<>();
 
     HushManager(LLSMPCore plugin) { this.plugin = plugin; }
@@ -45,7 +52,12 @@ final class HushManager implements Listener {
     void leave(Player p) {
         if (players.remove(p.getUniqueId())) {
             p.sendMessage("§6[Hush] §fVocê saiu da fila/partida.");
-            if (running) checkEnd();
+            if (running) {
+                // Quem sai no meio da partida volta para a saída, não fica preso no coliseu
+                Location exit = getExit();
+                if (exit != null) teleportSafe(p, exit);
+                checkEnd();
+            }
         }
     }
 
@@ -59,15 +71,21 @@ final class HushManager implements Listener {
         if (players.isEmpty()) { sender.sendMessage("§c[Hush] Ninguém na fila. Use /llsmp hush join."); return; }
         Location center = getCenter();
         if (center == null) { sender.sendMessage("§c[Hush] Centro não definido. Use /llsmp hush setcenter."); return; }
+        Location spawn = resolveSpawn();
+        if (spawn == null) { sender.sendMessage("§c[Hush] Não encontrei chão seguro na arena. Use /llsmp hush buildarena ou verifique hush.center/spawn."); return; }
         running = true; between = false; wave = 0; mobs.clear(); killScore.clear();
+        clearArenaMobs(center);
         for (UUID id : players) {
             Player p = Bukkit.getPlayer(id);
             if (p != null) {
-                p.teleport(getSpawn());
+                p.setFallDistance(0f);
+                p.setFireTicks(0);
+                p.teleport(spawn);
                 p.sendTitle("§6Hora do Hush", "§fPrepare-se!", 10, 60, 10);
                 p.sendMessage("§6[Hush] §fA partida começou! Fique vivo e elimine as hordas.");
             }
         }
+        startGuardTask();
         scheduleNextWave();
     }
 
@@ -75,21 +93,53 @@ final class HushManager implements Listener {
         if (!running) return;
         running = false; between = false;
         if (task != null) { task.cancel(); task = null; }
-        for (UUID id : new ArrayList<>(mobs)) {
-            Entity e = Bukkit.getEntity(id);
-            if (e != null) e.remove();
-        }
+        if (guardTask != null) { guardTask.cancel(); guardTask = null; }
+        clearArenaMobs(getCenter());
         mobs.clear();
         if (reward) giveRewards();
         Location exit = getExit();
         for (UUID id : new ArrayList<>(players)) {
             Player p = Bukkit.getPlayer(id);
             if (p != null) {
-                p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10); p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas no chão!");
-                if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> { if (p.isOnline()) p.teleport(exit); }, 20L * 15);
+                p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10);
+                p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas! Depois voltará para a saída.");
+                if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                    Player pl = Bukkit.getPlayer(id);
+                    if (pl != null && pl.isOnline()) teleportSafe(pl, exit);
+                }, 20L * 15);
             }
         }
         players.clear();
+    }
+
+    private void startGuardTask() {
+        if (guardTask != null) guardTask.cancel();
+        guardTask = new BukkitRunnable() {
+            @Override public void run() {
+                if (!running) { cancel(); return; }
+                Location center = getCenter();
+                Location spawn = resolveSpawn();
+                if (center == null || spawn == null) return;
+                for (UUID id : new ArrayList<>(players)) {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p == null || !p.isOnline()) continue;
+                    // Jogador caiu no void do coliseu: volta para o spawn sem perder itens
+                    if (p.getWorld().equals(center.getWorld()) && p.getLocation().getY() < center.getY() - 25) {
+                        p.setFallDistance(0f);
+                        teleportSafe(p, spawn);
+                        p.sendMessage("§e[Hush] §fVocê caiu no void e foi resgatado para a arena!");
+                        p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.2f);
+                    }
+                }
+            }
+        }.runTaskTimer(plugin, 20L, 10L);
+    }
+
+    private void clearArenaMobs(Location center) {
+        if (center == null || center.getWorld() == null) return;
+        for (Entity e : center.getWorld().getNearbyEntities(center, 80, 80, 80)) {
+            if (e.getScoreboardTags().contains("ll.hush.mob") || e.getScoreboardTags().contains("ll.hush.boss")) e.remove();
+        }
     }
 
     void forceStop() { stop(false); }
@@ -129,8 +179,14 @@ final class HushManager implements Listener {
         int mobCount = mobCountFor(wave, playerFactor);
         int bossCount = bossCountFor(wave);
 
-        for (int i=0;i<mobCount;i++) spawnHushMob(randomDoor(), wave, false);
-        for (int i=0;i<bossCount;i++) spawnHushBoss(randomDoor(), wave);
+        for (int i=0;i<mobCount;i++) {
+            Location loc = randomDoor();
+            if (loc != null) spawnHushMob(loc, wave, false);
+        }
+        for (int i=0;i<bossCount;i++) {
+            Location loc = randomDoor();
+            if (loc != null) spawnHushBoss(loc, wave);
+        }
 
         // periodic check
         task = new BukkitRunnable() {
@@ -151,8 +207,8 @@ final class HushManager implements Listener {
     }
 
     private int bossCountFor(int wave) {
-        if (wave < 10) return 0;
-        if (wave < 30) return 1; // at every 10th is common; but prompt says "a cada 10 hordas um boss" then escalates
+        if (wave < 10 || wave % 10 != 0) return 0;
+        if (wave < 30) return 1;
         if (wave < 40) return 1;
         if (wave < 50) return 2;
         return 3;
@@ -196,6 +252,9 @@ final class HushManager implements Listener {
             else if (type == EntityType.GLOW_SQUID) scale.setBaseValue(3.5);
             else if (type == EntityType.VEX) scale.setBaseValue(2.2);
             else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
+        }
+        if (type == EntityType.GLOW_SQUID) {
+            boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
         mobs.add(boss.getUniqueId());
         broadcast("§c[Hush] §fUm boss entrou na arena: " + name);
@@ -286,37 +345,98 @@ final class HushManager implements Listener {
 
     private Location randomDoor() {
         Location c = getCenter();
-        List<Location> doors = getDoors();
-        if (doors.isEmpty()) {
-            double angle = rng.nextDouble() * Math.PI * 2;
-            double r = 14 + rng.nextInt(6);
-            return c.clone().add(Math.cos(angle)*r, 0, Math.sin(angle)*r);
+        if (c == null) return null;
+        List<Location> valid = new ArrayList<>();
+        for (Location d : getDoors()) {
+            if (d.getWorld() != null && d.getWorld().equals(c.getWorld()) && isStandable(d.getWorld(), d.getBlockX(), d.getBlockY(), d.getBlockZ())) {
+                valid.add(d);
+            }
         }
-        return doors.get(rng.nextInt(doors.size())).clone();
+        if (!valid.isEmpty()) return valid.get(rng.nextInt(valid.size())).clone();
+        // Sem portas configuradas (ou inválidas): escolhe um ponto com chão dentro do piso do coliseu
+        for (int attempt = 0; attempt < 24; attempt++) {
+            double angle = rng.nextDouble() * Math.PI * 2;
+            double r = 10 + rng.nextDouble() * 8;
+            Location candidate = c.clone().add(Math.cos(angle) * r, 0, Math.sin(angle) * r);
+            Location safe = safeGround(candidate);
+            if (safe != null) return safe;
+        }
+        return resolveSpawn();
+    }
+
+    /** Encontra um local com chão sólido e espaço para ficar em pé (nunca no void). */
+    private Location safeGround(Location loc) {
+        if (loc == null) return null;
+        World w = loc.getWorld();
+        if (w == null) return null;
+        int bx = loc.getBlockX(), by = loc.getBlockY(), bz = loc.getBlockZ();
+        if (isStandable(w, bx, by, bz)) return loc.clone();
+        // procura na mesma coluna: primeiro para baixo, depois para cima
+        for (int d = 1; d <= 16; d++) {
+            if (isStandable(w, bx, by - d, bz)) return new Location(w, loc.getX(), by - d, loc.getZ(), loc.getYaw(), loc.getPitch());
+            if (isStandable(w, bx, by + d, bz)) return new Location(w, loc.getX(), by + d, loc.getZ(), loc.getYaw(), loc.getPitch());
+        }
+        // vizinhança pequena (coordenadas levemente fora do centro)
+        for (int r = 1; r <= 3; r++) {
+            for (int dx = -r; dx <= r; dx++) for (int dz = -r; dz <= r; dz++) {
+                int x = bx + dx, z = bz + dz;
+                for (int d = 0; d <= 8; d++) {
+                    if (isStandable(w, x, by - d, z)) return new Location(w, x + 0.5, by - d, z + 0.5, loc.getYaw(), loc.getPitch());
+                    if (isStandable(w, x, by + d, z)) return new Location(w, x + 0.5, by + d, z + 0.5, loc.getYaw(), loc.getPitch());
+                }
+            }
+        }
+        return null;
+    }
+
+    private boolean isStandable(World w, int x, int y, int z) {
+        if (y <= w.getMinHeight() + 1 || y >= w.getMaxHeight() - 1) return false;
+        Block below = w.getBlockAt(x, y - 1, z);
+        Block feet = w.getBlockAt(x, y, z);
+        Block head = w.getBlockAt(x, y + 1, z);
+        return below.getType().isSolid() && below.getType() != Material.BARRIER
+                && feet.isPassable() && head.isPassable();
+    }
+
+    private Location resolveSpawn() {
+        Location spawn = safeGround(getSpawn());
+        if (spawn != null) return spawn;
+        return safeGround(getCenter());
+    }
+
+    private void teleportSafe(Player p, Location dest) {
+        Location safe = safeGround(dest);
+        if (safe == null) safe = dest;
+        p.setFallDistance(0f);
+        p.teleport(safe);
     }
 
     private Location getCenter() {
         String w = plugin.getConfig().getString("hush.center.world", "bosses_arenas");
-        World world = Bukkit.getWorld(w); if (world == null) world = Bukkit.getWorlds().get(0);
+        World world = Bukkit.getWorld(w); if (world == null) world = Bukkit.getWorld("bosses_arenas");
+        if (world == null) return null;
         return new Location(world,
-            plugin.getConfig().getDouble("hush.center.x", 0.5),
-            plugin.getConfig().getDouble("hush.center.y", 100),
+            plugin.getConfig().getDouble("hush.center.x", 500.5),
+            plugin.getConfig().getDouble("hush.center.y", 101.0),
             plugin.getConfig().getDouble("hush.center.z", 0.5));
     }
     private Location getSpawn() {
         String w = plugin.getConfig().getString("hush.spawn.world", "bosses_arenas");
-        World world = Bukkit.getWorld(w); if (world == null) world = Bukkit.getWorlds().get(0);
+        World world = Bukkit.getWorld(w); if (world == null) world = Bukkit.getWorld("bosses_arenas");
+        if (world == null) return null;
         return new Location(world,
-            plugin.getConfig().getDouble("hush.spawn.x", 0.5),
-            plugin.getConfig().getDouble("hush.spawn.y", 100),
-            plugin.getConfig().getDouble("hush.spawn.z", -10.5));
+            plugin.getConfig().getDouble("hush.spawn.x", 500.5),
+            plugin.getConfig().getDouble("hush.spawn.y", 101.0),
+            plugin.getConfig().getDouble("hush.spawn.z", 0.5));
     }
     private Location getExit() {
-        String w = plugin.getConfig().getString("hush.exit.world", "world");
-        World world = Bukkit.getWorld(w); if (world == null) return null;
+        String w = plugin.getConfig().getString("hush.exit.world", "hub");
+        World world = Bukkit.getWorld(w);
+        if (world == null) world = Bukkit.getWorld("hub");
+        if (world == null) return null;
         return new Location(world,
             plugin.getConfig().getDouble("hush.exit.x", 0.5),
-            plugin.getConfig().getDouble("hush.exit.y", 100),
+            plugin.getConfig().getDouble("hush.exit.y", 117.0),
             plugin.getConfig().getDouble("hush.exit.z", 0.5));
     }
     private List<Location> getDoors() {
@@ -374,7 +494,8 @@ final class HushManager implements Listener {
         plugin.getConfig().set("hush.spawn.world", w.getName());
         plugin.getConfig().set("hush.spawn.x", cx+0.5); plugin.getConfig().set("hush.spawn.y", cy); plugin.getConfig().set("hush.spawn.z", cz+0.5);
         plugin.getConfig().set("hush.exit.world", w.getName());
-        plugin.getConfig().set("hush.exit.x", cx+0.5); plugin.getConfig().set("hush.exit.y", cy+1); plugin.getConfig().set("hush.exit.z", cz + r + 4.5);
+        // a saída fica no próprio centro da arena (fora do piso seria void)
+        plugin.getConfig().set("hush.exit.x", cx+0.5); plugin.getConfig().set("hush.exit.y", cy); plugin.getConfig().set("hush.exit.z", cz+0.5);
         plugin.saveConfig();
     }
 
@@ -412,6 +533,9 @@ final class HushManager implements Listener {
             else if (type == EntityType.VEX) scale.setBaseValue(2.2);
             else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
         }
+        if (type == EntityType.GLOW_SQUID) {
+            boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
+        }
         mobs.add(boss.getUniqueId());
     }
 
@@ -430,7 +554,59 @@ final class HushManager implements Listener {
     }
 
     @EventHandler
-    public void onQuit(PlayerQuitEvent e) { if (players.contains(e.getPlayer().getUniqueId())) leave(e.getPlayer()); }
+    public void onHushPlayerDeath(PlayerDeathEvent e) {
+        if (!running || !players.contains(e.getEntity().getUniqueId())) return;
+        // Sem perda permanente de inventário durante a Hora do Hush
+        e.setKeepInventory(true);
+        e.setKeepLevel(true);
+        e.setDroppedExp(0);
+        e.getDrops().clear();
+        e.getEntity().sendMessage("§e[Hush] §fVocê caiu, mas seus itens e níveis foram mantidos. Você vai renascer na arena.");
+    }
+
+    @EventHandler
+    public void onHushPlayerRespawn(PlayerRespawnEvent e) {
+        if (!running || !players.contains(e.getPlayer().getUniqueId())) return;
+        Location spawn = resolveSpawn();
+        if (spawn != null) e.setRespawnLocation(spawn);
+    }
+
+    @EventHandler
+    public void onHushExplode(EntityExplodeEvent e) {
+        if (running && isInArena(e.getLocation())) e.blockList().clear();
+    }
+
+    @EventHandler
+    public void onHushBreak(BlockBreakEvent e) {
+        if (running && players.contains(e.getPlayer().getUniqueId()) && isInArena(e.getBlock().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onHushPlace(BlockPlaceEvent e) {
+        if (running && players.contains(e.getPlayer().getUniqueId()) && isInArena(e.getBlock().getLocation())) e.setCancelled(true);
+    }
+
+    @EventHandler
+    public void onHushChange(EntityChangeBlockEvent e) {
+        if (running && isInArena(e.getBlock().getLocation())) e.setCancelled(true);
+    }
+
+    private boolean isInArena(Location loc) {
+        if (loc == null || loc.getWorld() == null) return false;
+        Location c = getCenter();
+        if (c == null || !loc.getWorld().equals(c.getWorld())) return false;
+        double dx = loc.getX() - c.getX(), dz = loc.getZ() - c.getZ();
+        return dx * dx + dz * dz <= 36 * 36 && Math.abs(loc.getY() - c.getY()) <= 45;
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent e) {
+        UUID id = e.getPlayer().getUniqueId();
+        if (players.remove(id)) {
+            broadcast("§e[Hush] §f" + e.getPlayer().getName() + " saiu da partida.");
+            if (running) checkEnd();
+        }
+    }
 
     @EventHandler
     public void onNpcClick(PlayerInteractEntityEvent e) {

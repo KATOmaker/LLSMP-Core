@@ -4,19 +4,24 @@ boss:
   unique-weapon-chance: 0.12
 
 hush:
+  # Coliseu 1 (Deserto) do world bosses_arenas: centro em x=500, piso em y=100
   center:
     world: bosses_arenas
-    x: 0.5
-    y: 100.0
+    x: 500.5
+    y: 101.0
     z: 0.5
   spawn:
     world: bosses_arenas
-    x: 0.5
-    y: 100.0
-    z: -10.5
-  exit:
-    world: world
-    x: 0.5
-    y: 100.0
+    x: 500.5
+    y: 101.0
     z: 0.5
-  doors: []
+  exit:
+    world: hub
+    x: 0.5
+    y: 117.0
+    z: 0.5
+  doors:
+    - {world: bosses_arenas, x: 516.5, y: 101.0, z: 0.5}
+    - {world: bosses_arenas, x: 484.5, y: 101.0, z: 0.5}
+    - {world: bosses_arenas, x: 500.5, y: 101.0, z: 16.5}
+    - {world: bosses_arenas, x: 500.5, y: 101.0, z: -15.5}
