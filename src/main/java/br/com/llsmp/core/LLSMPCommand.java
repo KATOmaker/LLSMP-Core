@@ -155,7 +155,7 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
 
     private boolean handleHush(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena|testboss <boss>");
+            sender.sendMessage("§6[Hush] §f/llsmp hush join|leave|start|stop|status|setwave <horda>|setcenter|setspawn|setexit|adddoor|cleardoors|buildarena|testboss <boss>");
             return true;
         }
         String sub = args[1].toLowerCase(Locale.ROOT);
@@ -173,6 +173,12 @@ final class LLSMPCommand implements CommandExecutor, TabCompleter {
             case "start" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.start(sender); }
             case "stop" -> { if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; } hush.stop(true); sender.sendMessage("§6[Hush] §fPartida encerrada."); }
             case "status" -> sender.sendMessage("§6[Hush] §fRodando: " + hush.isRunning() + " | horda: " + hush.getWave() + " | jogadores: " + hush.playerCount());
+            case "setwave", "skipwave" -> {
+                if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }
+                if (args.length < 3) { sender.sendMessage("§cUso: /llsmp hush setwave <horda>"); return true; }
+                try { hush.setWave(sender, Integer.parseInt(args[2])); }
+                catch (NumberFormatException ex) { sender.sendMessage("§cNúmero inválido: " + args[2]); }
+            }
             case "setcenter", "setspawn", "setexit" -> {
                 if (!(sender instanceof Player p)) { sender.sendMessage("§cApenas jogadores."); return true; }
                 if (!sender.hasPermission("minecraft.command.give")) { sender.sendMessage("§cSem permissão."); return true; }

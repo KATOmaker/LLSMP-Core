@@ -36,6 +36,7 @@ final class HushManager implements Listener {
     private int wave = 0;
     private BukkitTask task;
     private BukkitTask guardTask;
+    private BukkitTask countdownTask;
     private final Map<UUID, Integer> killScore = new HashMap<>();
 
     HushManager(LLSMPCore plugin) { this.plugin = plugin; }
@@ -96,6 +97,7 @@ final class HushManager implements Listener {
         if (!running) return;
         running = false; between = false;
         if (task != null) { task.cancel(); task = null; }
+        if (countdownTask != null) { countdownTask.cancel(); countdownTask = null; }
         if (guardTask != null) { guardTask.cancel(); guardTask = null; }
         clearArenaMobs(getCenter());
         mobs.clear();
@@ -168,8 +170,9 @@ final class HushManager implements Listener {
     }
 
     private void countdown(int seconds, Runnable done) {
+        if (countdownTask != null) { countdownTask.cancel(); countdownTask = null; }
         final int[] left = {seconds};
-        new BukkitRunnable() {
+        countdownTask = new BukkitRunnable() {
             @Override public void run() {
                 if (!running) { cancel(); return; }
                 if (left[0] <= 0) { cancel(); done.run(); return; }
@@ -183,6 +186,21 @@ final class HushManager implements Listener {
                 left[0]--;
             }
         }.runTaskTimer(plugin, 0L, 20L);
+    }
+
+    /** Pula a partida em andamento direto para a horda informada (admin). */
+    void setWave(CommandSender sender, int target) {
+        if (!running) { sender.sendMessage("§c[Hush] A partida não está rodando."); return; }
+        int w = Math.max(1, Math.min(999, target));
+        if (task != null) { task.cancel(); task = null; }
+        if (countdownTask != null) { countdownTask.cancel(); countdownTask = null; }
+        between = false;
+        clearArenaMobs(getCenter());
+        mobs.clear();
+        wave = w;
+        broadcast("§6[Hush] §eHorda pulada para a horda " + wave + "!");
+        spawnWave();
+        sender.sendMessage("§6[Hush] §aPartida pulada para a horda " + wave + ".");
     }
 
     private void spawnWave() {
