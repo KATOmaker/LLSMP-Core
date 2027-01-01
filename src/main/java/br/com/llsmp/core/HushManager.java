@@ -439,9 +439,19 @@ final class HushManager implements Listener {
         String plain = name == null ? "" : name.replaceAll("§.", "").toLowerCase(Locale.ROOT);
         boolean hushNpc = e.getRightClicked().getScoreboardTags().contains("ll.npc.hush");
         boolean juiz = plain.contains("juiz da treta");
-        if (!hushNpc && !juiz) return;
-        e.setCancelled(true);
-        openMenu(e.getPlayer());
+        if (hushNpc) {
+            e.setCancelled(true);
+            openMenu(e.getPlayer());
+            return;
+        }
+        if (juiz) {
+            // Shift+clique direito abre o painel da Hora do Hush; clique normal mantém o painel antigo
+            if (e.getPlayer().isSneaking()) {
+                e.setCancelled(true);
+                openMenu(e.getPlayer());
+            }
+            return;
+        }
     }
 
     void openMenu(Player p) {

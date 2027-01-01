@@ -88,3 +88,5 @@ Arquivos alterados no datapack:
 - v0.9.4: limpeza automática da arena ao fim da luta (minions, teias, sculk, vidro roxo, lava/magma/crying obsidian do Lorde das Cinzas).
 
 - v0.9.6: painel GUI da Hora do Hush ao clicar no NPC 'Juiz da Treta' (e também no NPC ll.npc.hush).
+
+- v0.9.7: NPC Juiz da Treta mantém painel antigo (clique normal) e abre painel Hush com Shift+clique direito.
