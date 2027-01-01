@@ -20,6 +20,12 @@ hush:
     x: 0.5
     y: 117.0
     z: 0.5
+  # Placar flutuante da maior horda registrada (mesmo estilo dos tops do LagLegalMastery)
+  leaderboard:
+    world: hub
+    x: 17.70
+    y: 117.0
+    z: -35.46
   doors:
     - {world: bosses_arenas, x: 516.5, y: 101.0, z: 0.5}
     - {world: bosses_arenas, x: 484.5, y: 101.0, z: 0.5}

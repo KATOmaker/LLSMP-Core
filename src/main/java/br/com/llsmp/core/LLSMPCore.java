@@ -4,6 +4,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 
 public final class LLSMPCore extends JavaPlugin {
     private HushManager hushManager;
+    private HushLeaderboard hushLeaderboard;
 
     public HushManager getHushManager() { return hushManager; }
 
@@ -22,11 +23,13 @@ public final class LLSMPCore extends JavaPlugin {
         BossDirector director = new BossDirector(this);
         getServer().getPluginManager().registerEvents(director, this);
         director.start();
+        this.hushLeaderboard = new HushLeaderboard(this);
         getLogger().info("LLSMP-Core enabled.");
     }
 
     @Override
     public void onDisable() {
+        if (hushLeaderboard != null) hushLeaderboard.clear();
         if (hushManager != null && hushManager.isRunning()) hushManager.forceStop();
         getLogger().info("LLSMP-Core disabled.");
     }

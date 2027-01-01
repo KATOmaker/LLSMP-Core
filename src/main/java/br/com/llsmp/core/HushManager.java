@@ -18,8 +18,11 @@ import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.command.CommandSender;
@@ -41,6 +44,28 @@ final class HushManager implements Listener {
     private final Map<UUID, Integer> killScore = new HashMap<>();
 
     HushManager(LLSMPCore plugin) { this.plugin = plugin; }
+
+    static NamespacedKey bestWaveKey(LLSMPCore plugin) { return new NamespacedKey(plugin, "hush_best_wave"); }
+
+    int bestWave(OfflinePlayer p) {
+        if (p == null) return 0;
+        try {
+            Integer v = p.getPersistentDataContainer().get(bestWaveKey(plugin), PersistentDataType.INTEGER);
+            return v == null ? 0 : v;
+        } catch (Throwable ignored) { return 0; }
+    }
+
+    private void recordBestWave(int reached) {
+        if (reached <= 0) return;
+        for (UUID id : players) {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) continue;
+            int best = bestWave(p);
+            if (reached > best) {
+                p.getPersistentDataContainer().set(bestWaveKey(plugin), PersistentDataType.INTEGER, reached);
+            }
+        }
+    }
 
     boolean isRunning() { return running; }
     int getWave() { return wave; }
@@ -247,6 +272,7 @@ final class HushManager implements Listener {
     }
 
     private void spawnWave() {
+        recordBestWave(wave);
         int playerFactor = Math.max(1, alivePlayers().size());
         int bossCount = bossCountFor(wave);
         boolean bossWave = bossCount > 0;
