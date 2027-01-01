@@ -14,6 +14,7 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -28,8 +29,10 @@ final class HushManager implements Listener {
     private final Random rng = new Random();
     private final Set<UUID> players = new LinkedHashSet<>();
     private final Set<UUID> mobs = new HashSet<>();
+    private final Set<UUID> pendingExit = new HashSet<>();
     private boolean running = false;
     private boolean between = false;
+    private boolean deathEndScheduled = false;
     private int wave = 0;
     private BukkitTask task;
     private BukkitTask guardTask;
@@ -73,7 +76,7 @@ final class HushManager implements Listener {
         if (center == null) { sender.sendMessage("§c[Hush] Centro não definido. Use /llsmp hush setcenter."); return; }
         Location spawn = resolveSpawn();
         if (spawn == null) { sender.sendMessage("§c[Hush] Não encontrei chão seguro na arena. Use /llsmp hush buildarena ou verifique hush.center/spawn."); return; }
-        running = true; between = false; wave = 0; mobs.clear(); killScore.clear();
+        running = true; between = false; deathEndScheduled = false; wave = 0; mobs.clear(); killScore.clear(); pendingExit.clear();
         clearArenaMobs(center);
         for (UUID id : players) {
             Player p = Bukkit.getPlayer(id);
@@ -100,14 +103,22 @@ final class HushManager implements Listener {
         Location exit = getExit();
         for (UUID id : new ArrayList<>(players)) {
             Player p = Bukkit.getPlayer(id);
-            if (p != null) {
-                p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10);
-                p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas! Depois voltará para a saída.");
-                if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                    Player pl = Bukkit.getPlayer(id);
-                    if (pl != null && pl.isOnline()) teleportSafe(pl, exit);
-                }, 20L * 15);
+            if (p == null) continue;
+            // Todos os participantes devem sair pelo hub, nunca renascer no void do coliseu
+            pendingExit.add(id);
+            if (p.isDead()) {
+                p.sendMessage("§c[Hush] §fVocê caiu! Clique em renascer para voltar ao hub.");
+                continue;
             }
+            p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10);
+            p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas! Depois voltará para a saída.");
+            if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                Player pl = Bukkit.getPlayer(id);
+                if (pl != null && pl.isOnline()) {
+                    pendingExit.remove(id);
+                    teleportSafe(pl, exit);
+                }
+            }, 20L * 15);
         }
         players.clear();
     }
@@ -138,7 +149,8 @@ final class HushManager implements Listener {
     private void clearArenaMobs(Location center) {
         if (center == null || center.getWorld() == null) return;
         for (Entity e : center.getWorld().getNearbyEntities(center, 80, 80, 80)) {
-            if (e.getScoreboardTags().contains("ll.hush.mob") || e.getScoreboardTags().contains("ll.hush.boss")) e.remove();
+            if (e.getScoreboardTags().contains("ll.hush.mob") || e.getScoreboardTags().contains("ll.hush.boss")
+                    || e.getScoreboardTags().contains("ll.bossminion") || e.getScoreboardTags().contains("ll.raidboss")) e.remove();
         }
     }
 
@@ -561,14 +573,42 @@ final class HushManager implements Listener {
         e.setKeepLevel(true);
         e.setDroppedExp(0);
         e.getDrops().clear();
-        e.getEntity().sendMessage("§e[Hush] §fVocê caiu, mas seus itens e níveis foram mantidos. Você vai renascer na arena.");
+        UUID id = e.getEntity().getUniqueId();
+        pendingExit.add(id);
+        e.getEntity().sendMessage("§c[Hush] §fVocê caiu! A Hora do Hush terminou e seus itens/níveis foram mantidos. Renasça para voltar ao hub.");
+        if (deathEndScheduled) return;
+        deathEndScheduled = true;
+        final String deadName = e.getEntity().getName();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            deathEndScheduled = false;
+            if (!running) return;
+            broadcast("§c[Hush] §f" + deadName + " caiu! Encerrando a Hora do Hush...");
+            stop(true);
+        });
     }
 
     @EventHandler
     public void onHushPlayerRespawn(PlayerRespawnEvent e) {
-        if (!running || !players.contains(e.getPlayer().getUniqueId())) return;
-        Location spawn = resolveSpawn();
-        if (spawn != null) e.setRespawnLocation(spawn);
+        UUID id = e.getPlayer().getUniqueId();
+        if (pendingExit.remove(id) || (running && players.contains(id))) {
+            // Saída segura no hub; nunca renascer no spawn do world bosses_arenas (void)
+            Location exit = getExit();
+            if (exit != null) {
+                Location safe = safeGround(exit);
+                e.setRespawnLocation(safe != null ? safe : exit);
+            }
+        }
+    }
+
+    @EventHandler
+    public void onSlimeSplit(SlimeSplitEvent e) {
+        var s = e.getEntity();
+        if (s.getScoreboardTags().contains("ll.hush.mob") || s.getScoreboardTags().contains("ll.hush.boss")
+                || s.getScoreboardTags().contains("ll.bossminion") || s.getScoreboardTags().contains("ll.raidboss")
+                || (running && isInArena(s.getLocation()))) {
+            // King Slime e slimes de boss não se multiplicam infinitamente
+            e.setCancelled(true);
+        }
     }
 
     @EventHandler
@@ -602,6 +642,7 @@ final class HushManager implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
+        pendingExit.remove(id);
         if (players.remove(id)) {
             broadcast("§e[Hush] §f" + e.getPlayer().getName() + " saiu da partida.");
             if (running) checkEnd();

@@ -856,7 +856,14 @@ final class BossDirector implements Listener {
         void tickKingSlime() {
             if (phase >= 2 && cdA == 0) {
                 cdA = 3 * 20;
-                for (int i=0;i<3;i++) spawnMinion(EntityType.SLIME, entity.getLocation(), 16.0);
+                // Limite de slimes vivos: o Rei Slime não pode multiplicar infinitamente
+                final int maxSlimes = phase >= 3 ? 8 : 6;
+                int alive = 0;
+                for (Entity en : entity.getWorld().getNearbyEntities(entity.getLocation(), 40, 30, 40)) {
+                    if (en instanceof Slime && !en.isDead() && en.isValid() && en.getScoreboardTags().contains("ll.bossminion")) alive++;
+                }
+                int toSpawn = Math.max(0, Math.min(3, maxSlimes - alive));
+                for (int i=0;i<toSpawn;i++) spawnMinion(EntityType.SLIME, entity.getLocation(), 16.0);
                 for (Player p : nearbyPlayers(entity.getLocation(), 20)) p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 60, 1, false, false));
             }
             if (phase >= 3 && cdB == 0) {
