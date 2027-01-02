@@ -35,6 +35,9 @@ final class HushManager implements Listener {
     private final Set<UUID> players = new LinkedHashSet<>();
     private final Set<UUID> mobs = new HashSet<>();
     private final Set<UUID> pendingExit = new HashSet<>();
+    private final Set<UUID> deadSpectators = new HashSet<>();
+    private final Set<UUID> rewarded = new HashSet<>();
+    private final Set<UUID> pendingFinalReward = new HashSet<>();
     private boolean running = false;
     private boolean between = false;
     private boolean deathEndScheduled = false;
@@ -130,9 +133,11 @@ final class HushManager implements Listener {
         }
     }
 
-    private void checkEnd() {
+        private void checkEnd() {
         ensureAlivePlayers();
-        if (alivePlayers().isEmpty()) { broadcast("§c[Hush] Todos saíram/caíram. Encerrando..."); stop(true); }
+        if (players.isEmpty()) { stop(false); return; }
+        if (alivePlayers().isEmpty() && deadSpectators.isEmpty()) { broadcast("§c[Hush] Todos saíram. Encerrando..."); stop(false); return; }
+        if (alivePlayers().isEmpty()) { broadcast("§c[Hush] Todos caíram! Fim na horda " + wave + "."); stop(false); }
     }
 
     void start(CommandSender sender) {
@@ -148,13 +153,14 @@ final class HushManager implements Listener {
         if (center == null) { sender.sendMessage("§c[Hush] Centro não definido. Use /llsmp hush setcenter."); return; }
         Location spawn = resolveSpawn();
         if (spawn == null) { sender.sendMessage("§c[Hush] Não encontrei chão seguro na arena. Use /llsmp hush buildarena ou verifique hush.center/spawn."); return; }
-        running = true; between = false; deathEndScheduled = false; wave = 0; mobs.clear(); killScore.clear(); pendingExit.clear();
+        running = true; between = false; deathEndScheduled = false; wave = 0; mobs.clear(); killScore.clear(); pendingExit.clear(); deadSpectators.clear(); rewarded.clear(); pendingFinalReward.clear();
         clearArenaMobs(center);
         for (UUID id : players) {
             Player p = Bukkit.getPlayer(id);
             if (p != null) {
                 p.setFallDistance(0f);
                 p.setFireTicks(0);
+                p.setGameMode(GameMode.SURVIVAL);
                 p.teleport(spawn);
                 p.sendTitle("§6Hora do Hush", "§fPrepare-se!", 10, 60, 10);
                 p.sendMessage("§6[Hush] §fA partida começou! Fique vivo e elimine as hordas.");
@@ -174,29 +180,50 @@ final class HushManager implements Listener {
         if (eliteSkillTask != null) { eliteSkillTask.cancel(); eliteSkillTask = null; }
         clearArenaMobs(getCenter());
         mobs.clear();
-        if (reward) giveRewards();
+        // Recompensas só chegam nas mãos do player quando a partida se encerrar.
+        // Quem morreu fica em espectador até o fim; ao encerrar entregamos a bolsinha/XP.
+        deliverFinalRewards();
         Location exit = getExit();
         for (UUID id : new ArrayList<>(players)) {
             Player p = Bukkit.getPlayer(id);
             if (p == null) continue;
-            // Todos os participantes devem sair pelo hub, nunca renascer no void do coliseu
+            boolean wasSpectator = deadSpectators.contains(id);
+            deadSpectators.remove(id);
             pendingExit.add(id);
             if (p.isDead()) {
-                p.sendMessage("§c[Hush] §fVocê caiu! Clique em renascer para voltar ao hub.");
+                p.sendMessage("§c[Hush] §fFim da Hora do Hush! Clique em renascer para voltar ao hub (sua recompensa será entregue ao renascer).");
                 continue;
             }
+            if (wasSpectator || p.getGameMode() == GameMode.SPECTATOR) {
+                p.setGameMode(GameMode.SURVIVAL);
+                if (resolveSpawn() != null) teleportSafe(p, resolveSpawn());
+            }
             p.sendTitle("§6Hora do Hush", "§fFim da partida!", 10, 60, 10);
-            p.sendMessage("§e[Hush] §fVocê tem 15 segundos para pegar as recompensas! Depois voltará para a saída.");
+            p.sendMessage("§e[Hush] §fFim da partida! Recompensa entregue. Você voltará para a saída em 10 segundos.");
             if (exit != null) Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 Player pl = Bukkit.getPlayer(id);
                 if (pl != null && pl.isOnline()) {
                     pendingExit.remove(id);
+                    clearSpectatorState(id);
                     teleportSafe(pl, exit);
                 }
-            }, 20L * 15);
+            }, 20L * 10);
         }
+        deadSpectators.clear();
+        pendingFinalReward.clear();
         players.clear();
         owner = null;
+    }
+
+    private void deliverFinalRewards() {
+        broadcast("§6[Hush] §fEntregando recompensas da partida...");
+        for (UUID id : new ArrayList<>(players)) {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null) continue;
+            // se ainda estiver morto, entrega no respawn (para não perder)
+            if (p.isDead()) { pendingFinalReward.add(id); continue; }
+            giveFinalReward(p);
+        }
     }
 
     private void startGuardTask() {
@@ -214,11 +241,11 @@ final class HushManager implements Listener {
                     if (p.getWorld().equals(center.getWorld()) && p.getLocation().getY() < center.getY() - 25) {
                         p.setFallDistance(0f);
                         teleportSafe(p, spawn);
-                        p.sendMessage("§e[Hush] §fVocê caiu no void e foi resgatado para a arena!");
+                        p.sendMessage("┬ºe[Hush] ┬ºfVoc├¬ caiu no void e foi resgatado para a arena!");
                         p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.2f);
                     }
                 }
-                // Inimigos do overworld/ajudantes entram no controle da Hush e não ficam parados
+                // Inimigos do overworld/ajudantes entram no controle da Hush e n├úo ficam parados
                 collectHushAdds(center);
                 maintainAggro(center);
             }
@@ -327,7 +354,12 @@ final class HushManager implements Listener {
                 mobs.removeIf(id -> { Entity e = Bukkit.getEntity(id); return e == null || e.isDead() || !e.isValid(); });
                 ensureAlivePlayers();
                 if (alivePlayers().isEmpty()) { broadcast("§c[Hush] Todos caíram! Fim na horda " + wave + "."); stop(true); cancel(); return; }
-                if (mobs.isEmpty()) { broadcast("§a[Hush] Horda " + wave + " concluída!"); giveWaveBonus(); cancel(); scheduleNextWave(); }
+                if (mobs.isEmpty()) {
+                    broadcast("§a[Hush] Horda " + wave + " concluída!");
+                    reviveDeadSpectators();
+                    cancel();
+                    scheduleNextWave();
+                }
             }
         }.runTaskTimer(plugin, 40L, 20L);
     }
@@ -703,8 +735,40 @@ final class HushManager implements Listener {
 
     private List<UUID> alivePlayers() {
         List<UUID> alive = new ArrayList<>();
-        for (UUID id : players) { Player p = Bukkit.getPlayer(id); if (p != null && p.isOnline() && !p.isDead()) alive.add(id); }
+        for (UUID id : players) {
+            Player p = Bukkit.getPlayer(id);
+            if (p == null || !p.isOnline() || p.isDead()) continue;
+            if (deadSpectators.contains(id)) continue;
+            if (p.getGameMode() == GameMode.SPECTATOR) continue;
+            alive.add(id);
+        }
         return alive;
+    }
+
+    private void reviveDeadSpectators() {
+        if (deadSpectators.isEmpty()) return;
+        Location spawn = resolveSpawn();
+        for (UUID id : new ArrayList<>(deadSpectators)) {
+            Player p = Bukkit.getPlayer(id);
+            deadSpectators.remove(id);
+            if (p == null || !p.isOnline()) continue;
+            if (spawn != null) teleportSafe(p, spawn);
+            p.setGameMode(GameMode.SURVIVAL);
+            p.setFallDistance(0f);
+            p.setFireTicks(0);
+            p.setHealth(Math.max(1.0, p.getAttribute(Attribute.MAX_HEALTH).getValue()));
+            p.sendTitle("§aVocê voltou!", "§fSeus aliados concluíram a horda.", 10, 50, 10);
+            p.sendMessage("§a[Hush] §fVocê voltou para a batalha porque seus aliados terminaram a onda!");
+            p.playSound(p.getLocation(), Sound.ITEM_TOTEM_USE, 0.8f, 1.4f);
+        }
+    }
+
+    private void clearSpectatorState(UUID id) {
+        deadSpectators.remove(id);
+        Player p = Bukkit.getPlayer(id);
+        if (p != null && p.getGameMode() == GameMode.SPECTATOR) {
+            p.setGameMode(GameMode.SURVIVAL);
+        }
     }
 
     private Location randomDoor() {
@@ -949,28 +1013,64 @@ final class HushManager implements Listener {
     @EventHandler
     public void onHushPlayerDeath(PlayerDeathEvent e) {
         if (!running || !players.contains(e.getEntity().getUniqueId())) return;
+        Player p = e.getEntity();
+        UUID id = p.getUniqueId();
         // Sem perda permanente de inventário durante a Hora do Hush
         e.setKeepInventory(true);
         e.setKeepLevel(true);
         e.setDroppedExp(0);
         e.getDrops().clear();
-        UUID id = e.getEntity().getUniqueId();
-        pendingExit.add(id);
-        e.getEntity().sendMessage("§c[Hush] §fVocê caiu! A Hora do Hush terminou e seus itens/níveis foram mantidos. Renasça para voltar ao hub.");
-        if (deathEndScheduled) return;
-        deathEndScheduled = true;
-        final String deadName = e.getEntity().getName();
+        deadSpectators.add(id);
+        // Recompensa só é entregue quando a partida se encerrar.
+        pendingFinalReward.add(id);
+        p.sendMessage("§c[Hush] §fVocê caiu! Agora você está em espectador.");
+        p.sendMessage("§7[Hush] Você volta para a batalha se seus aliados concluírem a onda. Se todos caírem, a partida termina e sua recompensa será entregue.");
+        broadcast("§e[Hush] §f" + p.getName() + " caiu e virou espectador (" + alivePlayers().size() + " vivo(s)).");
         Bukkit.getScheduler().runTask(plugin, () -> {
-            deathEndScheduled = false;
-            if (!running) return;
-            broadcast("§c[Hush] §f" + deadName + " caiu! Encerrando a Hora do Hush...");
-            stop(true);
+            if (!running || !players.contains(id)) return;
+            Player pl = Bukkit.getPlayer(id);
+            if (pl == null) return;
+            if (pl.isDead()) pl.spigot().respawn();
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                Player pl2 = Bukkit.getPlayer(id);
+                if (!running || pl2 == null || !players.contains(id)) return;
+                Location center = getCenter();
+                Location at = (center != null ? center.clone().add(0, 8, 0) : pl2.getLocation());
+                pl2.teleport(at);
+                pl2.setGameMode(GameMode.SPECTATOR);
+                pl2.setFallDistance(0f);
+                pl2.sendTitle("§cVocê caiu", "§7Espectador até a onda acabar", 10, 50, 10);
+                // encerra só quando não sobrar ninguém vivo
+                if (alivePlayers().isEmpty()) {
+                    broadcast("§c[Hush] Todos caíram! Fim na horda " + wave + ".");
+                    stop(false);
+                }
+            }, 2L);
         });
     }
 
+    private void giveFinalReward(Player p) {
+        if (p == null || !rewarded.add(p.getUniqueId())) return;
+        pendingFinalReward.remove(p.getUniqueId());
+        HushLoot loot = plugin.getHushLoot();
+        int score = killScore.getOrDefault(p.getUniqueId(), 0);
+        int vanillaXp = Math.max(40, 40 + (wave * 20) + (score * 2));
+        p.giveExp(vanillaXp);
+        if (loot != null) {
+            if (wave > 0) loot.giveBag(p, "Horda " + wave, loot.waveLoot(wave));
+            loot.giveBag(p, "Hora do Hush (Horda " + wave + ")", loot.finalLoot(wave));
+        }
+        p.sendMessage("§6[Hush] §fRecompensa recebida (fim da partida): §e+" + vanillaXp + " XP§f e bolsinha(s). Horda: §e" + wave + "§f. Kills: §e" + score + "§f.");
+    }
     @EventHandler
     public void onHushPlayerRespawn(PlayerRespawnEvent e) {
         UUID id = e.getPlayer().getUniqueId();
+        if (running && players.contains(id) && deadSpectators.contains(id)) {
+            Location center = getCenter();
+            Location at = (center != null ? center.clone().add(0, 8, 0) : getExit());
+            if (at != null) e.setRespawnLocation(at);
+            return;
+        }
         if (pendingExit.remove(id) || (running && players.contains(id))) {
             // Saída segura no hub; nunca renascer no spawn do world bosses_arenas (void)
             Location exit = getExit();
@@ -978,9 +1078,15 @@ final class HushManager implements Listener {
                 Location safe = safeGround(exit);
                 e.setRespawnLocation(safe != null ? safe : exit);
             }
+            // recompensa final pendente (morreu e partida encerrou antes de renascer)
+            if (pendingFinalReward.contains(id)) {
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p != null && p.isOnline()) giveFinalReward(p);
+                });
+            }
         }
     }
-
     @EventHandler
     public void onSlimeSplit(SlimeSplitEvent e) {
         var s = e.getEntity();
@@ -1030,6 +1136,7 @@ final class HushManager implements Listener {
         pendingExit.remove(id);
         boolean wasOwner = owner != null && owner.equals(id);
         if (players.remove(id)) {
+            deadSpectators.remove(id);
             if (!running && wasOwner) {
                 broadcast("§c[Hush] §f" + e.getPlayer().getName() + " (dono) saiu e desfez a sala.");
                 players.clear();

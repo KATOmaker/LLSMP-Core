@@ -318,11 +318,15 @@ final class BossDirector implements Listener {
                             if (v != null && (v.isDead() || !v.isValid())) deadLocs.add(v.getLocation().clone());
                         }
                         cleanupVillagers(villagers, !allAlive);
+                        int lvlNow = avgPlayerLevel(entity.getLocation(), 40);
                         if (allAlive) {
-                            broadcast(entity.getWorld(), "§a[Golias] §fOs villagers foram protegidos! A luta continua!");
+                            broadcast(entity.getWorld(), "§a[Golias] §fOs villagers foram protegidos! Metade dos zumbis recuaram.");
+                            removeHalfNormalZombies();
                         } else {
-                            broadcast(entity.getWorld(), "§c[Golias] §fOs villagers caíram... zumbis alfa surgiram!");
-                            for (Location dl : deadLocs) spawnAlphaZombie(dl);
+                            broadcast(entity.getWorld(), "§c[Golias] §fOs villagers caíram... só restaram os zumbis de armadura!");
+                            // remove todos os zumbis normais e mantém/spawna apenas os alfas
+                            removeNormalZombies();
+                            for (Location dl : deadLocs) spawnAlphaZombie(dl, lvlNow);
                         }
                         cancel();
                         return;
@@ -351,22 +355,54 @@ final class BossDirector implements Listener {
             }
         }
 
-        void spawnAlphaZombie(Location loc) {
+        void spawnAlphaZombie(Location loc) { spawnAlphaZombie(loc, avgPlayerLevel(entity.getLocation(), 40)); }
+
+        void spawnAlphaZombie(Location loc, int playerLevel) {
             Zombie z = (Zombie) loc.getWorld().spawnEntity(loc, EntityType.ZOMBIE);
             z.setCustomName("§cZumbi Alfa");
             z.setCustomNameVisible(true);
             AttributeInstance hp = z.getAttribute(Attribute.MAX_HEALTH); if (hp != null) { hp.setBaseValue(60); z.setHealth(60); }
             AttributeInstance dmg = z.getAttribute(Attribute.ATTACK_DAMAGE); if (dmg != null) dmg.setBaseValue(10);
             if (z.getEquipment() != null) {
-                z.getEquipment().setHelmet(ench(new ItemStack(Material.IRON_HELMET)));
-                z.getEquipment().setChestplate(ench(new ItemStack(Material.IRON_CHESTPLATE)));
-                z.getEquipment().setLeggings(ench(new ItemStack(Material.IRON_LEGGINGS)));
-                z.getEquipment().setBoots(ench(new ItemStack(Material.IRON_BOOTS)));
+                // armadura adaptativa ao nível do jogador (igual ao Golias)
+                Material helmMat = playerLevel >= 40 ? Material.DIAMOND_HELMET : (playerLevel >= 25 ? Material.IRON_HELMET : Material.LEATHER_HELMET);
+                Material chestMat = playerLevel >= 40 ? Material.DIAMOND_CHESTPLATE : (playerLevel >= 25 ? Material.IRON_CHESTPLATE : Material.LEATHER_CHESTPLATE);
+                Material legsMat = playerLevel >= 40 ? Material.DIAMOND_LEGGINGS : (playerLevel >= 25 ? Material.IRON_LEGGINGS : Material.LEATHER_LEGGINGS);
+                Material bootsMat = playerLevel >= 40 ? Material.DIAMOND_BOOTS : (playerLevel >= 25 ? Material.IRON_BOOTS : Material.LEATHER_BOOTS);
+                z.getEquipment().setHelmet(ench(new ItemStack(helmMat)));
+                z.getEquipment().setChestplate(ench(new ItemStack(chestMat)));
+                z.getEquipment().setLeggings(ench(new ItemStack(legsMat)));
+                z.getEquipment().setBoots(ench(new ItemStack(bootsMat)));
                 z.getEquipment().setItemInMainHand(enchSword());
                 z.getEquipment().setHelmetDropChance(0f); z.getEquipment().setChestplateDropChance(0f); z.getEquipment().setLeggingsDropChance(0f); z.getEquipment().setBootsDropChance(0f); z.getEquipment().setItemInMainHandDropChance(0f);
             }
             z.addScoreboardTag("ll.bossminion");
+            z.addScoreboardTag("ll.golias.alpha");
             z.setPersistent(false);
+            targetNearestPlayer(z);
+        }
+
+        void removeNormalZombies() {
+            for (Entity ent : entity.getWorld().getNearbyEntities(entity.getLocation(), 60, 30, 60)) {
+                if (!(ent instanceof Zombie z) || z.isDead() || !z.isValid()) continue;
+                if (!z.getScoreboardTags().contains("ll.bossminion")) continue;
+                if (z.getScoreboardTags().contains("ll.golias.alpha")) continue;
+                // remove apenas zumbis normais do evento (não os alfas)
+                z.remove();
+            }
+        }
+
+        void removeHalfNormalZombies() {
+            List<Zombie> normals = new ArrayList<>();
+            for (Entity ent : entity.getWorld().getNearbyEntities(entity.getLocation(), 60, 30, 60)) {
+                if (!(ent instanceof Zombie z) || z.isDead() || !z.isValid()) continue;
+                if (!z.getScoreboardTags().contains("ll.bossminion")) continue;
+                if (z.getScoreboardTags().contains("ll.golias.alpha")) continue;
+                normals.add(z);
+            }
+            // remove metade (arredondando para cima) dos zumbis normais
+            int toRemove = (normals.size() + 1) / 2;
+            for (int i = 0; i < toRemove && i < normals.size(); i++) normals.get(i).remove();
         }
 
         void tickSkeleton() {
