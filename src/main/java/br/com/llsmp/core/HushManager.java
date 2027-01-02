@@ -7,12 +7,14 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.Block;
 import org.bukkit.entity.*;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -41,6 +43,8 @@ final class HushManager implements Listener {
     private BukkitTask task;
     private BukkitTask guardTask;
     private BukkitTask countdownTask;
+    private BukkitTask eliteSkillTask;
+    private static final String[] OVERWORLD_ELITE_FUNCS = {"zombie", "skeleton", "spider", "cave_spider", "enderman"};
     private final Map<UUID, Integer> killScore = new HashMap<>();
 
     HushManager(LLSMPCore plugin) { this.plugin = plugin; }
@@ -157,6 +161,7 @@ final class HushManager implements Listener {
             }
         }
         startGuardTask();
+        startEliteSkillTask();
         scheduleNextWave();
     }
 
@@ -166,6 +171,7 @@ final class HushManager implements Listener {
         if (task != null) { task.cancel(); task = null; }
         if (countdownTask != null) { countdownTask.cancel(); countdownTask = null; }
         if (guardTask != null) { guardTask.cancel(); guardTask = null; }
+        if (eliteSkillTask != null) { eliteSkillTask.cancel(); eliteSkillTask = null; }
         clearArenaMobs(getCenter());
         mobs.clear();
         if (reward) giveRewards();
@@ -212,6 +218,9 @@ final class HushManager implements Listener {
                         p.playSound(p.getLocation(), Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.2f);
                     }
                 }
+                // Inimigos do overworld/ajudantes entram no controle da Hush e não ficam parados
+                collectHushAdds(center);
+                maintainAggro(center);
             }
         }.runTaskTimer(plugin, 20L, 10L);
     }
@@ -220,7 +229,8 @@ final class HushManager implements Listener {
         if (center == null || center.getWorld() == null) return;
         for (Entity e : center.getWorld().getNearbyEntities(center, 80, 80, 80)) {
             if (e.getScoreboardTags().contains("ll.hush.mob") || e.getScoreboardTags().contains("ll.hush.boss")
-                    || e.getScoreboardTags().contains("ll.bossminion") || e.getScoreboardTags().contains("ll.raidboss")) e.remove();
+                    || e.getScoreboardTags().contains("ll.bossminion") || e.getScoreboardTags().contains("ll.raidboss")
+                    || e.getScoreboardTags().contains("ll.raidminion") || e.getScoreboardTags().contains("ll.elite")) e.remove();
         }
     }
 
@@ -295,7 +305,7 @@ final class HushManager implements Listener {
                 int elites = eliteCountFor(wave);
                 for (int i=0;i<elites;i++) {
                     Location loc = randomDoor();
-                    if (loc != null) spawnHushMob(loc, wave, 2);
+                    if (loc != null) spawnHushElite(loc, wave);
                 }
                 if (elites > 0) broadcast("§c[Hush] §f" + elites + " elite" + (elites > 1 ? "s entraram" : " entrou") + " na arena!");
             }
@@ -311,6 +321,9 @@ final class HushManager implements Listener {
         task = new BukkitRunnable() {
             @Override public void run() {
                 if (!running) { cancel(); return; }
+                Location center = getCenter();
+                collectHushAdds(center);
+                maintainAggro(center);
                 mobs.removeIf(id -> { Entity e = Bukkit.getEntity(id); return e == null || e.isDead() || !e.isValid(); });
                 ensureAlivePlayers();
                 if (alivePlayers().isEmpty()) { broadcast("§c[Hush] Todos caíram! Fim na horda " + wave + "."); stop(true); cancel(); return; }
@@ -342,50 +355,124 @@ final class HushManager implements Listener {
     }
 
     /**
-     * special: 0 = mob normal, 1 = inimigo especial (ondas iniciais, sem elite), 2 = elite.
+     * special: 0 = mob normal, 1 = inimigo especial (ondas iniciais, sem elite).
+     * Os elites de verdade (ll.elite do overworld) são criados por spawnHushElite().
      */
     private void spawnHushMob(Location loc, int wave, int special) {
         EntityType type = pickMobType(wave);
         LivingEntity mob = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
         mob.addScoreboardTag("ll.hush.mob");
         mob.setPersistent(false);
+        mob.setRemoveWhenFarAway(false);
         int playerCount = Math.max(1, alivePlayers().size());
         double hpMul = 1.0 + (wave * 0.04) + (playerCount-1)*0.08;
         double dmgMul = 1.0 + (wave * 0.02) + (playerCount-1)*0.05;
-        boolean elite = special == 2;
         if (special == 1) {
             hpMul *= 1.35;
             dmgMul *= 1.15;
             mob.addScoreboardTag("ll.hush.special");
             mob.setCustomName("§eInimigo Especial");
             mob.setCustomNameVisible(true);
-        } else if (elite) {
-            hpMul *= 1.9 + (wave * 0.012);
-            dmgMul *= 1.4 + (wave * 0.006);
-            mob.addScoreboardTag("ll.hush.special");
-            mob.addScoreboardTag("ll.hush.elite");
-            int tier = Math.max(1, 1 + (wave / 10));
-            mob.setCustomName("§c§lElite " + tier);
-            mob.setCustomNameVisible(true);
-            mob.setGlowing(true);
         }
         AttributeInstance hp = mob.getAttribute(Attribute.MAX_HEALTH);
         if (hp != null) {
-            double cap = elite ? 260 : (special == 1 ? 180 : 200);
+            double cap = special == 1 ? 180 : 200;
             hp.setBaseValue(Math.min(cap, Math.max(1.0, hp.getBaseValue() * hpMul)));
             mob.setHealth(hp.getBaseValue());
         }
         AttributeInstance dmg = mob.getAttribute(Attribute.ATTACK_DAMAGE);
-        if (dmg != null) dmg.setBaseValue(Math.min(elite ? 26 : 20, Math.max(2.0, dmg.getBaseValue() * dmgMul)));
-        if (elite) {
-            AttributeInstance scale = mob.getAttribute(Attribute.SCALE);
-            if (scale != null) scale.setBaseValue(Math.max(scale.getBaseValue(), 1.15 + Math.min(0.5, wave * 0.005)));
-            mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.RESISTANCE, 20*9999, 0, false, false));
-            if (wave >= 15) mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 20*9999, wave >= 35 ? 1 : 0, false, false));
-        } else if (wave >= 30) {
+        if (dmg != null) dmg.setBaseValue(Math.min(20, Math.max(2.0, dmg.getBaseValue() * dmgMul)));
+        if (wave >= 30) {
             mob.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.SPEED, 20*9999, 0, false, false));
         }
+        setFollowRange(mob, 48);
         mobs.add(mob.getUniqueId());
+        ensureAggro(mob);
+    }
+
+    /**
+     * Spawna um elite REAL do overworld usando as funções do datapack laglegal-mobs
+     * (mesmos mobs, equipamento, atributos, nome, skill e loot table do overworld).
+     */
+    private void spawnHushElite(Location loc, int wave) {
+        if (loc == null || loc.getWorld() == null) return;
+        String func = OVERWORLD_ELITE_FUNCS[rng.nextInt(OVERWORLD_ELITE_FUNCS.length)];
+        String gear = eliteGearTier();
+        String dim = loc.getWorld().getKey().toString();
+        String cmd = String.format(Locale.ROOT,
+                "execute in %s positioned %.3f %.3f %.3f run function laglegal_mobs:elite/%s {gear:\"%s\"}",
+                dim, loc.getX(), loc.getY(), loc.getZ(), func, gear);
+        try {
+            Bukkit.dispatchCommand(Bukkit.getConsoleSender(), cmd);
+        } catch (Throwable t) {
+            plugin.getLogger().warning("Falha ao invocar elite do datapack: " + t.getMessage());
+        }
+        LivingEntity elite = findNewElite(loc);
+        if (elite == null) {
+            plugin.getLogger().warning("Elite do datapack não apareceu em " + loc.getWorld().getName()
+                    + " (" + loc.getBlockX() + "," + loc.getBlockY() + "," + loc.getBlockZ() + ")");
+            return;
+        }
+        elite.addScoreboardTag("ll.hush.mob");
+        elite.addScoreboardTag("ll.hush.elite");
+        elite.addScoreboardTag("ll.hush.special");
+        elite.setPersistent(false);
+        if (elite instanceof Mob m) {
+            m.setRemoveWhenFarAway(false);
+            m.setAware(true);
+        }
+        setFollowRange(elite, 48);
+        mobs.add(elite.getUniqueId());
+        ensureAggro(elite);
+    }
+
+    private String eliteGearTier() {
+        int lvl = 10;
+        try {
+            var obj = Bukkit.getScoreboardManager().getMainScoreboard().getObjective("ll.lv50");
+            if (obj != null) {
+                for (UUID id : alivePlayers()) {
+                    Player p = Bukkit.getPlayer(id);
+                    if (p != null) lvl = Math.max(lvl, obj.getScore(p.getName()).getScore());
+                }
+            }
+        } catch (Throwable ignored) {}
+        if (lvl >= 40) return "netherite";
+        if (lvl >= 25) return "diamond";
+        return "iron";
+    }
+
+    private LivingEntity findNewElite(Location loc) {
+        LivingEntity best = null;
+        double bestDist = Double.MAX_VALUE;
+        for (Entity e : loc.getWorld().getNearbyEntities(loc, 3, 3, 3)) {
+            if (!(e instanceof LivingEntity le) || le.isDead() || !le.isValid()) continue;
+            Set<String> tags = le.getScoreboardTags();
+            if (!tags.contains("ll.elite") || tags.contains("ll.hush.mob") || mobs.contains(le.getUniqueId())) continue;
+            double d = le.getLocation().distanceSquared(loc);
+            if (d < bestDist) { bestDist = d; best = le; }
+        }
+        return best;
+    }
+
+    /** Roda as skills do datapack (Gélido, Tóxico, Sombrio, Regenerador, Teleportador, Furioso) na dimensão da Hush. */
+    private void startEliteSkillTask() {
+        if (eliteSkillTask != null) eliteSkillTask.cancel();
+        eliteSkillTask = new BukkitRunnable() {
+            @Override public void run() {
+                if (!running) { cancel(); return; }
+                Location center = getCenter();
+                if (center == null || center.getWorld() == null) return;
+                String dim = center.getWorld().getKey().toString();
+                try {
+                    Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
+                            "execute in " + dim
+                                    + " as @e[tag=ll.elite,tag=ll.hush.mob] at @s"
+                                    + " if entity @a[distance=..32,gamemode=!spectator]"
+                                    + " run function laglegal_mobs:elite/skill");
+                } catch (Throwable ignored) {}
+            }
+        }.runTaskTimer(plugin, 20L, 20L);
     }
 
     private void spawnHushBoss(Location loc, int wave) {
@@ -419,7 +506,10 @@ final class HushManager implements Listener {
             boss.teleport(loc.clone().add(0, 4, 0));
             boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
+        setFollowRange(boss, 64);
+        if (boss instanceof Mob bm) bm.setRemoveWhenFarAway(false);
         mobs.add(boss.getUniqueId());
+        ensureAggro(boss);
         broadcast("§c[Hush] §fUm boss entrou na arena: " + name);
     }
 
@@ -465,35 +555,109 @@ final class HushManager implements Listener {
 
     private void giveWaveBonus() {
         int xp = 20 + wave * 8;
+        HushLoot loot = plugin.getHushLoot();
         for (UUID id : alivePlayers()) {
             Player p = Bukkit.getPlayer(id);
             if (p == null) continue;
             p.giveExp(xp);
             p.sendMessage("§6[Hush] §f+ " + xp + " XP de encantamento por concluir a horda " + wave + ".");
+            if (loot != null) loot.giveBag(p, "Horda " + wave, loot.waveLoot(wave));
         }
     }
 
     private void giveRewards() {
         broadcast("§6[Hush] §fEntregando recompensas finais...");
+        HushLoot loot = plugin.getHushLoot();
         for (UUID id : new ArrayList<>(players)) {
             Player p = Bukkit.getPlayer(id);
             if (p == null) continue;
             int score = killScore.getOrDefault(id, 0);
-            int levels = Math.max(1, wave / 2);
             int vanillaXp = 100 + (wave * 35) + (score * 2);
             p.giveExp(vanillaXp);
-            giveItemOrDrop(p, new ItemStack(Material.GOLDEN_APPLE, Math.max(2, Math.min(16, wave/2))));
-            giveItemOrDrop(p, new ItemStack(Material.COOKED_BEEF, Math.max(8, Math.min(64, wave))));
-            if (wave >= 10) giveItemOrDrop(p, new ItemStack(Material.DIAMOND, Math.max(1, wave/5)));
-            if (wave >= 20) giveItemOrDrop(p, new ItemStack(Material.NETHERITE_SCRAP, Math.max(1, wave/10)));
-            if (wave >= 30) giveItemOrDrop(p, new ItemStack(Material.ENCHANTED_GOLDEN_APPLE, 1));
-            p.sendMessage("§6[Hush] §fRecompensas: §e+" + vanillaXp + " XP§f, comida/itens. Horda alcançada: §e" + wave + "§f. Kills: §e" + score);
+            if (loot != null) loot.giveBag(p, "Hora do Hush (Horda " + wave + ")", loot.finalLoot(wave));
+            p.sendMessage("§6[Hush] §fRecompensas: §e+" + vanillaXp + " XP§f e bolsinha com o espólio. Horda alcançada: §e" + wave + "§f. Kills: §e" + score);
         }
     }
 
-    private void giveItemOrDrop(Player p, ItemStack item) {
-        var left = p.getInventory().addItem(item);
-        for (ItemStack it : left.values()) p.getWorld().dropItemNaturally(p.getLocation(), it);
+    private void setFollowRange(LivingEntity entity, double range) {
+        if (entity == null) return;
+        AttributeInstance fr = entity.getAttribute(Attribute.FOLLOW_RANGE);
+        if (fr != null) fr.setBaseValue(Math.max(fr.getBaseValue(), range));
+    }
+
+    private boolean isHushAggroTag(Set<String> tags) {
+        return tags.contains("ll.hush.mob") || tags.contains("ll.hush.boss") || tags.contains("ll.raidboss")
+                || tags.contains("ll.raidminion") || tags.contains("ll.bossminion") || tags.contains("ll.elite")
+                || tags.contains("ll.hush.special") || tags.contains("ll.hush.elite");
+    }
+
+    private List<Player> aliveParticipantPlayers() {
+        List<Player> out = new ArrayList<>();
+        for (UUID id : alivePlayers()) {
+            Player p = Bukkit.getPlayer(id);
+            if (p != null && p.isOnline() && !p.isDead()) out.add(p);
+        }
+        return out;
+    }
+
+    private Player nearestParticipant(Location loc, List<Player> pool) {
+        Player best = null;
+        double bestD = Double.MAX_VALUE;
+        for (Player p : pool) {
+            if (p == null || !p.isOnline() || p.isDead()) continue;
+            if (loc.getWorld() != null && !loc.getWorld().equals(p.getWorld())) continue;
+            double d = p.getLocation().distanceSquared(loc);
+            if (d < bestD) { bestD = d; best = p; }
+        }
+        return best;
+    }
+
+    /** Faz um mob da Hush perseguir um participante vivo (mesmo que o alvo vanilla tenha sumido). */
+    private void ensureAggro(LivingEntity entity) {
+        if (!(entity instanceof Mob mob) || mob.isDead() || !mob.isValid()) return;
+        List<Player> pool = aliveParticipantPlayers();
+        if (pool.isEmpty()) return;
+        LivingEntity current = mob.getTarget();
+        if (current instanceof Player tp && pool.contains(tp)) return;
+        Player best = nearestParticipant(mob.getLocation(), pool);
+        if (best != null) {
+            mob.setAware(true);
+            mob.setTarget(best);
+        }
+    }
+
+    /** Adiciona elites reais e ajudantes (raidminion/bossminion) que nasceram na arena ao controle da Hush. */
+    private void collectHushAdds(Location center) {
+        if (!running || center == null || center.getWorld() == null) return;
+        for (Entity e : center.getWorld().getNearbyEntities(center, 50, 40, 50)) {
+            if (!(e instanceof LivingEntity le) || le.isDead() || !le.isValid()) continue;
+            if (le instanceof Player) continue;
+            Set<String> tags = le.getScoreboardTags();
+            boolean hushSpecial = tags.contains("ll.elite") || tags.contains("ll.raidminion") || tags.contains("ll.bossminion");
+            if (!hushSpecial) continue;
+            if (!tags.contains("ll.hush.mob") && !isInArena(le.getLocation())) continue;
+            if (!tags.contains("ll.hush.mob")) le.addScoreboardTag("ll.hush.mob");
+            if (tags.contains("ll.elite")) le.addScoreboardTag("ll.hush.elite");
+            if (mobs.add(le.getUniqueId())) ensureAggro(le);
+        }
+    }
+
+    /** Reativa o agro de todos os mobs da Hush a cada meio segundo. */
+    private void maintainAggro(Location center) {
+        if (!running || center == null || center.getWorld() == null) return;
+        List<Player> pool = aliveParticipantPlayers();
+        if (pool.isEmpty()) return;
+        for (Entity e : center.getWorld().getNearbyEntities(center, 60, 50, 60)) {
+            if (!(e instanceof Mob mob) || mob.isDead() || !mob.isValid()) continue;
+            if (!isHushAggroTag(mob.getScoreboardTags())) continue;
+            LivingEntity current = mob.getTarget();
+            if (current instanceof Player tp && pool.contains(tp)) continue;
+            Player best = nearestParticipant(mob.getLocation(), pool);
+            if (best != null) {
+                mob.setAware(true);
+                mob.setTarget(best);
+            }
+        }
     }
 
     private void ensureAlivePlayers() {
@@ -702,7 +866,10 @@ final class HushManager implements Listener {
             boss.teleport(loc.clone().add(0, 4, 0));
             boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
+        setFollowRange(boss, 64);
+        if (boss instanceof Mob bm) bm.setRemoveWhenFarAway(false);
         mobs.add(boss.getUniqueId());
+        ensureAggro(boss);
     }
 
     private void broadcast(String msg) {
@@ -717,6 +884,34 @@ final class HushManager implements Listener {
             if (k != null) killScore.merge(k.getUniqueId(), 1, Integer::sum);
             mobs.remove(e.getEntity().getUniqueId());
         }
+    }
+
+    /** Mobs da Hush não dropam itens: só XP (a recompensa vai em bolsinha ao concluir a horda). */
+    @EventHandler(priority = EventPriority.HIGHEST)
+    public void onHushDrops(EntityDeathEvent e) {
+        if (!running) return;
+        LivingEntity dead = e.getEntity();
+        if (dead instanceof Player) return;
+        Set<String> tags = dead.getScoreboardTags();
+        boolean hushMob = tags.contains("ll.hush.mob") || tags.contains("ll.hush.boss")
+                || (isInArena(dead.getLocation()) && (tags.contains("ll.elite") || tags.contains("ll.raidminion")
+                || tags.contains("ll.bossminion") || tags.contains("ll.raidboss")));
+        if (!hushMob) return;
+        // Mantém event.getDroppedExp() (XP vanilla); remove apenas os itens do chão.
+        e.getDrops().clear();
+    }
+
+    /** Todo mob da Hush deve mirar num participante vivo, nunca em outro mob ou em quem está fora. */
+    @EventHandler
+    public void onHushTarget(EntityTargetLivingEntityEvent e) {
+        if (!running) return;
+        Entity ent = e.getEntity();
+        if (!isHushAggroTag(ent.getScoreboardTags())) return;
+        LivingEntity target = e.getTarget();
+        if (target instanceof Player p && players.contains(p.getUniqueId()) && !p.isDead()) return;
+        Player best = nearestParticipant(ent.getLocation(), aliveParticipantPlayers());
+        if (best != null) e.setTarget(best);
+        else e.setCancelled(true);
     }
 
     @EventHandler

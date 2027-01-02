@@ -5,12 +5,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 public final class LLSMPCore extends JavaPlugin {
     private HushManager hushManager;
     private HushLeaderboard hushLeaderboard;
+    private HushLoot hushLoot;
 
     public HushManager getHushManager() { return hushManager; }
+    public HushLoot getHushLoot() { return hushLoot; }
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        this.hushLoot = new HushLoot(this);
         this.hushManager = new HushManager(this);
         getServer().getPluginManager().registerEvents(hushManager, this);
         var cmd = getCommand("llsmp");
