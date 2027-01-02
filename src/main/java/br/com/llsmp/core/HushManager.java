@@ -210,7 +210,7 @@ final class HushManager implements Listener {
             }, 20L * 10);
         }
         deadSpectators.clear();
-        pendingFinalReward.clear();
+        // NÃO limpar pendingFinalReward aqui: jogadores mortos recebem ao renascer.
         players.clear();
         owner = null;
     }
