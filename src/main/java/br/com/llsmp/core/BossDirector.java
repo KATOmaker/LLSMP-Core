@@ -65,6 +65,29 @@ final class BossDirector implements Listener {
             // prevent crystal explosion hurting players in boss fights
             e.setCancelled(true);
         }
+        // Devorador: atordoar com escudo (fase 2) custa durabilidade extra; fase 3 não atordoa por escudo
+        if (e.getEntity() instanceof LivingEntity victim && victim.getScoreboardTags().contains("ll.raidboss")) {
+            Fight f = fights.get(victim.getUniqueId());
+            if (f != null && f.id.equals("devourer") && e.getDamager() instanceof Player p) {
+                if (p.isBlocking()) {
+                    if (f.phase < 3) {
+                        f.stunEntity(victim, 20 * 2);
+                        p.getWorld().playSound(p.getLocation(), Sound.ITEM_SHIELD_BREAK, 1f, 0.8f);
+                        p.sendMessage("§e[Devorador] §fVocê atordoou o Devorador com o escudo! (gastou mais durabilidade)");
+                        // desgaste extra do escudo
+                        ItemStack hand = p.getInventory().getItemInMainHand();
+                        ItemStack off = p.getInventory().getItemInOffHand();
+                        ItemStack shield = hand.getType()==Material.SHIELD ? hand : (off.getType()==Material.SHIELD ? off : null);
+                        if (shield != null && shield.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable dmg) {
+                            dmg.setDamage(dmg.getDamage() + 30);
+                            shield.setItemMeta(dmg);
+                        }
+                    } else {
+                        p.sendMessage("§c[Devorador] §fNa fase 3 ele não pode ser atordoado por escudo!");
+                    }
+                }
+            }
+        }
     }
 
     @EventHandler
@@ -166,6 +189,17 @@ final class BossDirector implements Listener {
 
         void tick() {
             age++; if (cdA>0) cdA--; if (cdB>0) cdB--; if (cdC>0) cdC--;
+            // agro: minions/aranhas do boss sempre miram jogadores (dia/noite)
+            if (age % 10 == 0) {
+                for (Entity en : entity.getWorld().getNearbyEntities(entity.getLocation(), 45, 30, 45)) {
+                    if (en instanceof org.bukkit.entity.Mob mob && !mob.isDead()) {
+                        var tags = mob.getScoreboardTags();
+                        if (tags.contains("ll.bossminion") || tags.contains("ll.hush.mob") || tags.contains("ll.raidboss")) {
+                            if (!(mob.getTarget() instanceof Player)) targetNearestPlayer(mob);
+                        }
+                    }
+                }
+            }
             double max = attr(entity, Attribute.MAX_HEALTH, 100);
             double hp = entity.getHealth();
             int newPhase = hp <= max/3.0 ? 3 : (hp <= (max*2.0)/3.0 ? 2 : 1);
@@ -205,6 +239,7 @@ final class BossDirector implements Listener {
             }
             if (id.equals("spider_queen") && phase == 3) spiderAirPoison();
             if (id.equals("ash_lord")) {
+                entity.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 20*9999, 0, false, false));
                 if (phase == 2) { broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fSinta o chão arder!"); }
                 if (phase == 3) { giveAshLordPhase3(); broadcast(entity.getWorld(), "§c[Lorde das Cinzas] §fAgora você verá meu poder real!"); }
             }
@@ -234,7 +269,7 @@ final class BossDirector implements Listener {
             if (phase >= 3 && cdA == 0) { startGoliasVillagerEvent(); cdA = 12 * 20; }
             // summon extra zombies in phase 3
             if (phase >= 3 && cdB == 0) {
-                for (int i=0;i<3;i++) spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16.0);
+                for (int i=0;i<3;i++) { LivingEntity mz=spawnMinion(EntityType.ZOMBIE, entity.getLocation(), 16.0); targetNearestPlayer(mz);} 
                 cdB = 6 * 20;
             }
         }
@@ -254,7 +289,7 @@ final class BossDirector implements Listener {
 
         void startGoliasVillagerEvent() {
             int lvl = avgPlayerLevel(entity.getLocation(), 40);
-            int count = Math.max(2, Math.min(3, 2 + (lvl/40)));
+            int count = Math.max(3, Math.min(5, 3 + (lvl >= 30 ? 1 : 0) + (lvl >= 50 ? 1 : 0) + (nearbyPlayers(entity.getLocation(), 40).size() >= 4 ? 1 : 0)));
             List<Player> players = nearbyPlayers(entity.getLocation(), 40);
             for (Player p : players) { p.sendTitle("§aPROTEJA OS VILLAGERS", "§fNão deixe eles morrerem!", 10, 60, 10); }
             String[] names = {"Joao","Maria","Pedro","Ana","Carlos","Lia","Rafa","Bruno","Mila","Tomas","Nina","Davi","Luna","Beto","Iris","Vitor","Helena","Caio","Sofia","Leo","Clara","Igor","Yara","Enzo","Lara"};
@@ -278,16 +313,16 @@ final class BossDirector implements Listener {
                     if (entity.isDead() || !entity.isValid()) { cleanupVillagers(villagers, false); cancel(); return; }
                     if (t >= 20) { // 20 seconds
                         boolean allAlive = villagers.stream().allMatch(v -> v != null && !v.isDead() && v.isValid());
+                        List<Location> deadLocs = new ArrayList<>();
+                        for (Villager v : villagers) {
+                            if (v != null && (v.isDead() || !v.isValid())) deadLocs.add(v.getLocation().clone());
+                        }
                         cleanupVillagers(villagers, !allAlive);
                         if (allAlive) {
                             broadcast(entity.getWorld(), "§a[Golias] §fOs villagers foram protegidos! A luta continua!");
                         } else {
                             broadcast(entity.getWorld(), "§c[Golias] §fOs villagers caíram... zumbis alfa surgiram!");
-                            for (Villager v : villagers) {
-                                if (v != null && (v.isDead() || !v.isValid())) {
-                                    spawnAlphaZombie(v.getLocation());
-                                }
-                            }
+                            for (Location dl : deadLocs) spawnAlphaZombie(dl);
                         }
                         cancel();
                         return;
@@ -351,6 +386,9 @@ final class BossDirector implements Listener {
                             Arrow ar = entity.getWorld().spawnArrow(entity.getEyeLocation(), dir, 1.6f, 8f);
                             ar.setShooter(entity);
                             ar.setDamage(6);
+                            ar.setFireTicks(20*5);
+                            if (rng.nextBoolean()) ar.addCustomEffect(new PotionEffect(PotionEffectType.SLOWNESS, 20*3, 1), true);
+                            else ar.addCustomEffect(new PotionEffect(PotionEffectType.POISON, 20*3, 0), true);
                         }
                         // move erratically
                         entity.setVelocity(new Vector((rng.nextDouble()-0.5)*0.6, 0.1, (rng.nextDouble()-0.5)*0.6));
@@ -374,8 +412,8 @@ final class BossDirector implements Listener {
                 }
                 if (cdC == 0) {
                     cdC = 25 * 20;
-                    for (int i=0;i<2;i++) spawnMinion(EntityType.SKELETON, entity.getLocation(), 16.0);
-                    spawnMinion(EntityType.STRAY, entity.getLocation(), 16.0);
+                    for (int i=0;i<2;i++) { LivingEntity sk=spawnMinion(EntityType.SKELETON, entity.getLocation(), 16.0); if(sk.getEquipment()!=null){sk.getEquipment().setItemInMainHand(new ItemStack(rng.nextBoolean()?Material.BOW:Material.IRON_SWORD)); sk.getEquipment().setItemInMainHandDropChance(0f);} targetNearestPlayer(sk);} 
+                    { LivingEntity st=spawnMinion(EntityType.STRAY, entity.getLocation(), 16.0); if(st.getEquipment()!=null){st.getEquipment().setItemInMainHand(new ItemStack(Material.BOW)); st.getEquipment().setItemInMainHandDropChance(0f);} targetNearestPlayer(st);} 
                 }
             }
         }
@@ -579,6 +617,7 @@ final class BossDirector implements Listener {
                 // move faster
                 entity.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 40, 1, false, false));
             }
+            entity.addPotionEffect(new PotionEffect(PotionEffectType.FIRE_RESISTANCE, 60, 0, false, false));
         }
 
         void giveAshLordPhase3() {
@@ -644,10 +683,12 @@ final class BossDirector implements Listener {
                     }
                     targetNearestPlayer(spawnStrongAnimal(EntityType.SNIFFER));
                     targetNearestPlayer(spawnStrongAnimal(EntityType.POLAR_BEAR));
-                    targetNearestPlayer(spawnStrongAnimal(EntityType.PANDA));
+                    LivingEntity panda = spawnStrongAnimal(EntityType.PANDA);
+                    if (panda instanceof Panda pd) { try { pd.setMainGene(Panda.Gene.BROWN); pd.setHiddenGene(Panda.Gene.BROWN); } catch (Throwable ignored) {} }
+                    targetNearestPlayer(panda);
+                    targetNearestPlayer(spawnStrongAnimal(EntityType.PARROT));
                     targetNearestPlayer(spawnStrongAnimal(EntityType.FROG));
                     targetNearestPlayer(spawnStrongAnimal(EntityType.FOX));
-                    targetNearestPlayer(spawnStrongAnimal(EntityType.WOLF));
                     broadcast(entity.getWorld(), "§5[Disciplo do I8] §fO pentagrama responde ao meu chamado!");
                 }
             }
@@ -703,9 +744,9 @@ final class BossDirector implements Listener {
                 EnderCrystal crystal = (EnderCrystal) c.getWorld().spawnEntity(top.getRelative(0,1,0).getLocation().add(0.5,0,0.5), EntityType.END_CRYSTAL);
                 crystal.setShowingBottom(false);
                 crystal.setInvulnerable(false);
+                try { crystal.setBeamTarget(entity.getLocation().clone().add(0,1,0)); } catch (Throwable ignored) {}
                 crystal.addScoreboardTag("ll.archmage.crystal"); crystal.addScoreboardTag("ll.bossminion");
                 crystals.add(crystal.getUniqueId());
-                // beam marker particle task
             }
             entity.addPotionEffect(new PotionEffect(PotionEffectType.RESISTANCE, 20*60, 4, false, false));
             for (Player p : nearbyPlayers(c, 40)) {
@@ -731,11 +772,12 @@ final class BossDirector implements Listener {
                 String base = entity.getCustomName() == null ? "The Abyss" : entity.getCustomName().replace("O Abismo","The Abyss").replace("Abismo","The Abyss");
                 entity.setCustomName(base);
             }
-            // trembling fear effect (visual)
-            if (age % 40 == 0) {
+            // efeito de medo/ tremor (sem congelar de verdade)
+            if (age % 20 == 0) {
                 for (Player p : nearbyPlayers(entity.getLocation(), 30)) {
                     p.spawnParticle(Particle.SCULK_SOUL, p.getLocation().add(0,1,0), 8, 0.3,0.5,0.3, 0.01);
                     p.playSound(p.getLocation(), Sound.ENTITY_WARDEN_HEARTBEAT, 0.5f, 1f);
+                    try { int max = p.getMaxFreezeTicks(); if (max > 0) p.setFreezeTicks(Math.min(max - 1, 30)); } catch (Throwable ignored) {}
                 }
             }
             // nerf warden melee feel by giving players brief resistance periodically? no, better keep boss strong but fair.
@@ -743,7 +785,7 @@ final class BossDirector implements Listener {
                 abyssDark = true; abyssDarkTicks = 20 * 20; cdA = 6 * 20;
                 for (Player p : nearbyPlayers(entity.getLocation(), 40)) {
                     p.addPotionEffect(new PotionEffect(PotionEffectType.DARKNESS, 20*20, 0, false, false));
-                    p.sendTitle("§3AGACHE-SE", "§fO Warden perdeu vocês de vista...", 10, 60, 10);
+                    p.sendTitle("§3AGACHE-SE SE QUISER FICAR VIVO", "§fO Warden perdeu vocês de vista...", 10, 60, 10);
                 }
                 // place sculk decoration around
                 Location c = entity.getLocation();
@@ -768,7 +810,7 @@ final class BossDirector implements Listener {
                 // punish standing players (controlled damage)
                 for (Player p : nearbyPlayers(entity.getLocation(), 35)) {
                     if (!p.isSneaking() && rng.nextDouble() < 0.08) {
-                        p.damage(8.0, entity);
+                        p.damage(12.0, entity);
                         p.sendMessage("§3[The Abyss] §cO Warden ouviu você! Agache-se!");
                         p.getWorld().playSound(p.getLocation(), Sound.ENTITY_WARDEN_SONIC_BOOM, 1f, 1f);
                     }
@@ -1157,7 +1199,10 @@ final class BossDirector implements Listener {
             LivingEntity m = (LivingEntity) loc.getWorld().spawnEntity(loc.clone().add(rng.nextInt(6)-3,0,rng.nextInt(6)-3), type);
             m.addScoreboardTag("ll.bossminion");
             m.setPersistent(false);
+            m.setRemoveWhenFarAway(false);
             AttributeInstance mh = m.getAttribute(Attribute.MAX_HEALTH); if (mh!=null) { mh.setBaseValue(Math.max(mh.getBaseValue(), hp)); m.setHealth(Math.min(mh.getBaseValue(), hp)); }
+            if (m instanceof org.bukkit.entity.Mob mob) mob.setAware(true);
+            targetNearestPlayer(m);
             return m;
         }
         LivingEntity spawnStrongAnimal(EntityType type) {

@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'br.com.llsmp'
-version = '0.9.13'
+version = '0.9.14'
 
 java {
     toolchain {

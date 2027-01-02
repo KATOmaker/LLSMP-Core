@@ -73,13 +73,20 @@ final class BossRewardListener implements Listener {
         String name = entity.getCustomName();
         if (name != null) {
             String lower = strip(name).toLowerCase(Locale.ROOT);
+            if (lower.contains("king slime")) return "king_slime";
+            if (lower.contains("bruxa do 71")) return "bruxa_71";
+            if (lower.contains("piglin ancestral")) return "piglin_ancestral";
+            if (lower.contains("mestre dos invocadores")) return "mestre_invocadores";
+            if (lower.contains("gravaton")) return "gravaton";
+            if (lower.contains("general espectral")) return "general_espectral";
+            if (lower.contains("craken da luz") || lower.contains("kraken da luz")) return "craken_luz";
             if (lower.contains("golias")) return "golias";
             if (lower.contains("rei esqueleto") || lower.contains("skeleton")) return "skeleton_king";
             if (lower.contains("rainha aranha") || lower.contains("aranha")) return "spider_queen";
             if (lower.contains("devorador")) return "devourer";
             if (lower.contains("lorde das cinzas") || lower.contains("cinzas")) return "ash_lord";
-            if (lower.contains("arquimago") || lower.contains("arqui")) return "archmage";
-            if (lower.contains("abismo") || lower.contains("abyss")) return "abyss";
+            if (lower.contains("discip") || lower.contains("arquimago") || lower.contains("arqui")) return "archmage";
+            if (lower.contains("the abyss") || lower.contains("abismo") || lower.contains("abyss")) return "abyss";
         }
         // fallback by entity type (best-effort)
         return switch (entity.getType().name()) {
@@ -90,6 +97,12 @@ final class BossRewardListener implements Listener {
             case "WITHER_SKELETON" -> "ash_lord";
             case "EVOKER" -> "archmage";
             case "WARDEN" -> "abyss";
+            case "SLIME", "MAGMA_CUBE" -> "king_slime";
+            case "WITCH" -> "bruxa_71";
+            case "PIGLIN_BRUTE" -> "piglin_ancestral";
+            case "SHULKER" -> "gravaton";
+            case "VEX" -> "general_espectral";
+            case "GLOW_SQUID" -> "craken_luz";
             default -> "unknown";
         };
     }

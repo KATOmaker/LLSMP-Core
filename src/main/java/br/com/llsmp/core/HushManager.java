@@ -476,31 +476,50 @@ final class HushManager implements Listener {
     }
 
     private void spawnHushBoss(Location loc, int wave) {
-        // cycle special bosses by wave milestones, else random arena/vanilla boss-like
-        EntityType type = pickBossType(wave);
-        LivingEntity boss = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
-        boss.addScoreboardTag("ll.hush.mob");
-        boss.addScoreboardTag("ll.hush.boss");
-        boss.addScoreboardTag("ll.raidboss"); // integrate with rewards
-        boss.setPersistent(false);
-        boss.setCustomNameVisible(true);
-        String name = bossNameFor(type, wave);
-        boss.setCustomName(name);
-        double hpMul = 2.5 + (wave * 0.08) + (alivePlayers().size()-1)*0.25;
-        AttributeInstance hp = boss.getAttribute(Attribute.MAX_HEALTH);
-        if (hp != null) { double v = Math.min(900, Math.max(120, hp.getBaseValue() * hpMul)); hp.setBaseValue(v); boss.setHealth(v); }
-        AttributeInstance dmg = boss.getAttribute(Attribute.ATTACK_DAMAGE);
-        if (dmg != null) dmg.setBaseValue(Math.min(24, Math.max(6, dmg.getBaseValue() * (1.0 + wave*0.03))));
-        // special sizes
-        AttributeInstance scale = boss.getAttribute(Attribute.SCALE);
-        if (scale != null) {
-            if (type == EntityType.SLIME || type == EntityType.MAGMA_CUBE) scale.setBaseValue(4.0);
-            else if (type == EntityType.GLOW_SQUID) scale.setBaseValue(3.5);
-            else if (type == EntityType.VEX) scale.setBaseValue(2.2);
-            else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
+        String bossId = pickBossId(wave);
+        EntityType fallback = pickBossType(wave);
+        LivingEntity boss = null;
+        // Bosses do "modo boss" (Golias/Abismo etc) e os 7 da Hush usam o mesmo factory/escala
+        if (bossId.equals("wither_boss") || bossId.equals("iron_golem_boss")) {
+            fallback = bossId.equals("wither_boss") ? EntityType.WITHER : EntityType.IRON_GOLEM;
+            bossId = "unknown";
         }
-        if (type == EntityType.GLOW_SQUID) {
-            // CRAKEN DA LUZ voa: sem gravidade e flutuando acima do chão
+        if (BossFactory.typeFor(bossId) != null) {
+            int players = Math.max(1, alivePlayers().size());
+            int avgLvl = avgPlayerLevel();
+            // nível efetivo sobe com a horda e com jogadores, igual à ideia do modo boss
+            int level = Math.max(avgLvl, 10 + (wave * 2) + (players - 1) * 4);
+            boss = BossFactory.spawnScaled(loc, bossId, level, players);
+            if (boss != null) {
+                boss.addScoreboardTag("ll.hush.mob");
+                boss.addScoreboardTag("ll.hush.boss");
+                // garante escala extra por horda alta (buff "Hush")
+                double extraHp = 1.0 + Math.max(0, wave - 10) * 0.015;
+                AttributeInstance hp = boss.getAttribute(Attribute.MAX_HEALTH);
+                if (hp != null) { double v = Math.min(1400.0, hp.getBaseValue() * extraHp); hp.setBaseValue(v); boss.setHealth(v); }
+                AttributeInstance dmg = boss.getAttribute(Attribute.ATTACK_DAMAGE);
+                if (dmg != null) dmg.setBaseValue(Math.min(35.0, dmg.getBaseValue() * (1.0 + Math.max(0, wave - 10) * 0.008)));
+            }
+        }
+        if (boss == null) {
+            // fallback: boss vanilla (ex.: Wither/Iron Golem) escalado por jogadores/nível/horda
+            boss = (LivingEntity) loc.getWorld().spawnEntity(loc, fallback);
+            boss.addScoreboardTag("ll.hush.mob");
+            boss.addScoreboardTag("ll.hush.boss");
+            boss.addScoreboardTag("ll.raidboss");
+            boss.setPersistent(false);
+            boss.setCustomNameVisible(true);
+            boss.setCustomName(bossNameFor(fallback, wave));
+            int players = Math.max(1, alivePlayers().size());
+            int lvl = avgPlayerLevel();
+            double hpMul = 2.8 + (wave * 0.10) + (players - 1) * 0.45 + Math.max(0, lvl - 10) * 0.02;
+            double dmgMul = 1.2 + (wave * 0.04) + (players - 1) * 0.12 + Math.max(0, lvl - 10) * 0.01;
+            AttributeInstance hp = boss.getAttribute(Attribute.MAX_HEALTH);
+            if (hp != null) { double v = Math.min(1400, Math.max(180, hp.getBaseValue() * hpMul)); hp.setBaseValue(v); boss.setHealth(v); }
+            AttributeInstance dmg = boss.getAttribute(Attribute.ATTACK_DAMAGE);
+            if (dmg != null) dmg.setBaseValue(Math.min(35, Math.max(8, dmg.getBaseValue() * dmgMul)));
+        }
+        if (boss.getType() == EntityType.GLOW_SQUID) {
             boss.setGravity(false);
             boss.addScoreboardTag("ll.hush.flying");
             boss.teleport(loc.clone().add(0, 4, 0));
@@ -510,7 +529,25 @@ final class HushManager implements Listener {
         if (boss instanceof Mob bm) bm.setRemoveWhenFarAway(false);
         mobs.add(boss.getUniqueId());
         ensureAggro(boss);
-        broadcast("§c[Hush] §fUm boss entrou na arena: " + name);
+        broadcast("§c[Hush] §fUm boss entrou na arena: " + (boss.getCustomName() == null ? "Boss" : boss.getCustomName()));
+    }
+
+    private int avgPlayerLevel() {
+        int sum = 0; int n = 0;
+        for (UUID id : alivePlayers()) { Player p = Bukkit.getPlayer(id); if (p != null) { sum += Math.max(1, p.getLevel()); n++; } }
+        return n == 0 ? 10 : sum / n;
+    }
+
+    private String pickBossId(int wave) {
+        List<String> pool = new ArrayList<>(List.of(
+                "king_slime", "bruxa_71", "piglin_ancestral", "mestre_invocadores", "gravaton", "general_espectral", "craken_luz"
+        ));
+        // Bosses do modo /boss também podem aparecer
+        if (wave >= 10) { pool.add("golias"); pool.add("skeleton_king"); pool.add("spider_queen"); }
+        if (wave >= 15) { pool.add("devourer"); pool.add("abyss"); }
+        if (wave >= 20) { pool.add("ash_lord"); pool.add("archmage"); }
+        if (wave >= 25) { pool.add("wither_boss"); pool.add("iron_golem_boss"); }
+        return pool.get(rng.nextInt(pool.size()));
     }
 
     private EntityType pickMobType(int wave) {
@@ -831,39 +868,34 @@ final class HushManager implements Listener {
         m.put("world", world); m.put("x", x+0.5); m.put("y", (double)y); m.put("z", z+0.5); return m;
     }
     void spawnTestBoss(Location loc, String name) {
-        EntityType type = switch (name.toLowerCase(Locale.ROOT)) {
-            case "king_slime", "slime" -> EntityType.SLIME;
-            case "bruxa_71", "witch" -> EntityType.WITCH;
-            case "piglin_ancestral", "piglin" -> EntityType.PIGLIN_BRUTE;
-            case "mestre_invocadores", "evoker" -> EntityType.EVOKER;
-            case "gravaton", "shulker" -> EntityType.SHULKER;
-            case "general_espectral", "vex" -> EntityType.VEX;
-            case "craken_luz", "craken", "squid" -> EntityType.GLOW_SQUID;
-            default -> EntityType.ZOMBIE;
-        };
+        String bossId = BossWeapons.normalizeBossId(name);
         int w = Math.max(1, this.wave);
-        // spawn using same logic
-        LivingEntity boss = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
+        int players = Math.max(1, Math.max(alivePlayers().size(), 1));
+        int level = Math.max(avgPlayerLevel(), 10 + (w * 2) + (players - 1) * 4);
+        LivingEntity boss = BossFactory.spawnScaled(loc, bossId, level, players);
+        if (boss == null) {
+            // fallback antigo
+            EntityType type = switch (name.toLowerCase(Locale.ROOT)) {
+                case "king_slime", "slime" -> EntityType.SLIME;
+                case "bruxa_71", "witch" -> EntityType.WITCH;
+                case "piglin_ancestral", "piglin" -> EntityType.PIGLIN_BRUTE;
+                case "mestre_invocadores", "evoker" -> EntityType.EVOKER;
+                case "gravaton", "shulker" -> EntityType.SHULKER;
+                case "general_espectral", "vex" -> EntityType.VEX;
+                case "craken_luz", "craken", "squid" -> EntityType.GLOW_SQUID;
+                default -> EntityType.ZOMBIE;
+            };
+            boss = (LivingEntity) loc.getWorld().spawnEntity(loc, type);
+            boss.addScoreboardTag("ll.raidboss");
+            boss.setCustomNameVisible(true);
+            boss.setCustomName(bossNameFor(type, Math.max(10,w)));
+        }
         boss.addScoreboardTag("ll.hush.mob");
         boss.addScoreboardTag("ll.hush.boss");
-        boss.addScoreboardTag("ll.raidboss");
         boss.setPersistent(false);
-        boss.setCustomNameVisible(true);
-        boss.setCustomName(bossNameFor(type, Math.max(10,w)));
-        double hpMul = 2.5 + (Math.max(10,w) * 0.08);
-        AttributeInstance hp = boss.getAttribute(Attribute.MAX_HEALTH);
-        if (hp != null) { double v = Math.min(900, Math.max(120, hp.getBaseValue() * hpMul)); hp.setBaseValue(v); boss.setHealth(v); }
-        AttributeInstance scale = boss.getAttribute(Attribute.SCALE);
-        if (scale != null) {
-            if (type == EntityType.SLIME || type == EntityType.MAGMA_CUBE) scale.setBaseValue(4.0);
-            else if (type == EntityType.GLOW_SQUID) scale.setBaseValue(3.5);
-            else if (type == EntityType.VEX) scale.setBaseValue(2.2);
-            else scale.setBaseValue(Math.max(scale.getBaseValue(), 1.5));
-        }
-        if (type == EntityType.GLOW_SQUID) {
+        if (boss.getType() == EntityType.GLOW_SQUID) {
             boss.setGravity(false);
             boss.addScoreboardTag("ll.hush.flying");
-            boss.teleport(loc.clone().add(0, 4, 0));
             boss.addPotionEffect(new org.bukkit.potion.PotionEffect(org.bukkit.potion.PotionEffectType.WATER_BREATHING, Integer.MAX_VALUE, 0, false, false));
         }
         setFollowRange(boss, 64);
@@ -967,7 +999,11 @@ final class HushManager implements Listener {
 
     @EventHandler
     public void onHushBreak(BlockBreakEvent e) {
-        if (running && players.contains(e.getPlayer().getUniqueId()) && isInArena(e.getBlock().getLocation())) e.setCancelled(true);
+        if (!(running && players.contains(e.getPlayer().getUniqueId()) && isInArena(e.getBlock().getLocation()))) return;
+        Material m = e.getBlock().getType();
+        // Permite quebrar teias (Rainha Aranha) e pilares/escudo do Arquimago na Hush
+        if (m == Material.COBWEB || m == Material.OBSIDIAN || m == Material.PURPLE_STAINED_GLASS) return;
+        e.setCancelled(true);
     }
 
     @EventHandler

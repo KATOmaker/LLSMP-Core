@@ -1,5 +1,5 @@
 name: LLSMP-Core
-version: 0.9.13
+version: 0.9.14
 main: br.com.llsmp.core.LLSMPCore
 api-version: '1.21'
 description: LLSMP Core - progression, bosses, fishing, hush mode
